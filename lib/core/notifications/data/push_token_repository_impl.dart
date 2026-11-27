@@ -14,13 +14,11 @@ class PushTokenRepositoryImpl implements PushTokenRepository {
   Future<Either<AppException, Unit>> saveToken({
     required String fcmToken,
     required String sessionId,
-    String? deviceId,
   }) {
     return ExceptionHandler.guardAsync(() async {
       final response = await _remoteDataSource.saveToken(
         fcmToken: fcmToken,
         sessionId: sessionId,
-        deviceId: deviceId,
       );
       _assertNoError(response);
       return unit;
@@ -28,15 +26,9 @@ class PushTokenRepositoryImpl implements PushTokenRepository {
   }
 
   @override
-  Future<Either<AppException, Unit>> removeToken({
-    required String sessionId,
-    String? deviceId,
-  }) {
+  Future<Either<AppException, Unit>> removeToken({required String sessionId}) {
     return ExceptionHandler.guardAsync(() async {
-      final response = await _remoteDataSource.removeToken(
-        sessionId: sessionId,
-        deviceId: deviceId,
-      );
+      final response = await _remoteDataSource.removeToken(sessionId: sessionId);
       _assertNoError(response);
       return unit;
     });
