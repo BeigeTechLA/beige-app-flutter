@@ -1,3 +1,6 @@
+import '../core/providers/account_status_provider.dart';
+import '../features/account_deletion/presentation/deletion_provider.dart';
+import '../features/account_deletion/presentation/account_recovery_screens.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -5,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:go_router/go_router.dart';
 import 'booking_navigation.dart';
+import 'material_go_route.dart';
 
 import '../features/app_drawer/screen/drawer_screen.dart';
 import '../features/messages/presentation/routes/messages_args.dart';
@@ -53,6 +57,7 @@ import '../features/home/presentation/screens/home_screen.dart';
 import '../features/home/presentation/screens/recommended_creative_detail_screen.dart';
 import '../features/profile/presentation/screens/delete_account_otp_screen.dart';
 import '../features/profile/presentation/screens/delete_account_screen.dart';
+import '../features/profile/presentation/screens/delete_account_success_screen.dart';
 import '../features/profile/presentation/screens/app_preferences_screen.dart';
 import '../features/profile/presentation/screens/change_password_screen.dart';
 import '../features/profile/presentation/screens/crop_image_screen.dart';
@@ -119,6 +124,10 @@ const _guestAllowedRoutes = {
 /// for redirect logic.
 final routerProvider = Provider<GoRouter>((ref) {
   final authNotifier = ValueNotifier<bool>(ref.read(authStateProvider));
+  final accountNotifier = ValueNotifier<AccountStatus>(
+    ref.read(accountStatusProvider),
+  );
+  ref.listen(accountStatusProvider, (_, next) => accountNotifier.value = next);
   final guestNotifier = ValueNotifier<bool>(ref.read(guestModeProvider));
   final connNotifier = ValueNotifier<ConnectivityStatus>(
     ref.read(connectivityStatusProvider),
@@ -138,6 +147,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   final refreshListenable = Listenable.merge([
     authNotifier,
+    accountNotifier,
     guestNotifier,
     connNotifier,
   ]);
@@ -147,6 +157,9 @@ final routerProvider = Provider<GoRouter>((ref) {
   // routes) so the user can still back-pop through already-loaded screens
   // but cannot push forward into routes that would need a network fetch.
   final visitedOnlineLocations = <String>{};
+
+  // `newBooking` tokens whose fresh draft has already been written.
+  final consumedNewBookingTokens = <String>{};
   String? lastOnlineLocation;
 
   final restorationService = ref.read(routeRestorationServiceProvider);
@@ -197,6 +210,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(() {
     router.routerDelegate.removeListener(persistOnChange);
     authNotifier.dispose();
+    accountNotifier.dispose();
     guestNotifier.dispose();
     connNotifier.dispose();
   });
@@ -218,6 +232,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       final location = state.matchedLocation;
 
       final isPublicRoute = _publicRoutes.contains(location);
+
+      final accountRedirect = accountStatusRedirect(
+        authenticated: isLoggedIn,
+        status: accountNotifier.value,
+        location: location,
+        cancellationComplete: ref.read(deletionProvider).cancelled,
+        confirmedReceipt: ref.read(deletionReceiptProvider) != null,
+      );
+      if (accountRedirect != null) return accountRedirect;
+      // A just-confirmed receipt is public after automatic session cleanup.
+      if (location == '/delete-account-success') return null;
+      if (isLoggedIn && accountNotifier.value != AccountStatus.active) {
+        return null;
+      }
 
       // Auth gate first — runs regardless of connectivity.
       if (isLoggedIn && isPublicRoute) {
@@ -250,17 +278,17 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       // ── Auth & Onboarding (outside shell) ──────────────────────────
-      GoRoute(
+      MaterialGoRoute(
         path: '/splash',
         name: RouteNames.splash,
         builder: (context, state) => const SplashScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/onboarding',
         name: RouteNames.onboarding,
         builder: (context, state) => const OnboardingScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/login',
         name: RouteNames.login,
         pageBuilder: (context, state) => CustomTransitionPage<void>(
@@ -290,17 +318,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           },
         ),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/signup',
         name: RouteNames.signup,
         builder: (context, state) => const SignUpScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/forgot-password',
         name: RouteNames.forgotPassword,
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/forgot-otp',
         name: RouteNames.forgotOtp,
         builder: (context, state) {
@@ -308,7 +336,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ForgotPasswordOtpScreen(email: email);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/reset-password',
         name: RouteNames.resetPassword,
         builder: (context, state) {
@@ -319,7 +347,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/password-success',
         name: RouteNames.passwordSuccess,
         builder: (context, state) => const PasswordResetSuccessScreen(),
@@ -355,7 +383,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           // Tab 0: Home
           StatefulShellBranch(
             routes: [
-              GoRoute(
+              MaterialGoRoute(
                 path: '/',
                 name: RouteNames.home,
                 builder: (context, state) => const HomeScreen(),
@@ -365,7 +393,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           // Tab 1: Book Shoot
           StatefulShellBranch(
             routes: [
-              GoRoute(
+              MaterialGoRoute(
                 path: '/book-shoot',
                 name: RouteNames.bookShoot,
                 // Book tab now enters the v2 flow (Milestone C flip). Draft
@@ -374,12 +402,30 @@ final routerProvider = Provider<GoRouter>((ref) {
                   final extra = state.extra as Map<String, dynamic>?;
                   final newBooking = extra?['newBooking'] as String?;
                   if (newBooking != null) {
-                    return ContentTypeV2Screen(key: ValueKey(newBooking));
+                    // A new booking starts from a fresh draft holding only the
+                    // optional prefill (e.g. "Book Again" from a completed
+                    // shoot), so stale fields from an earlier booking never
+                    // leak in. Written once per token — builders can re-run.
+                    final prefill = BookingDraft(
+                      currentRoute: '/book-shoot',
+                      contentType: extra?['contentType'] as String?,
+                      shootTypeName: extra?['shootTypeName'] as String?,
+                    );
+                    if (consumedNewBookingTokens.add(newBooking)) {
+                      // ignore: discarded_futures
+                      draftStore.writeBookingDraft(prefill);
+                    }
+                    return ContentTypeV2Screen(
+                      key: ValueKey(newBooking),
+                      contentType: prefill.contentType,
+                      isTabRoot: true,
+                    );
                   }
                   final draft = bookingDraftFor(state, '/book-shoot');
                   return ContentTypeV2Screen(
                     bookingId: draft.bookingId,
                     contentType: draft.contentType,
+                    isTabRoot: true,
                   );
                 },
               ),
@@ -388,7 +434,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           // Tab 2: My Shoots
           StatefulShellBranch(
             routes: [
-              GoRoute(
+              MaterialGoRoute(
                 path: '/my-shoots',
                 name: RouteNames.myShoots,
                 builder: (context, state) => const MyShootsScreen(),
@@ -398,7 +444,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           // Tab 3: Messages
           StatefulShellBranch(
             routes: [
-              GoRoute(
+              MaterialGoRoute(
                 path: '/messages',
                 name: RouteNames.messages,
                 builder: (context, state) => const MessagesScreen(),
@@ -409,7 +455,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           /*  // Tab 4: File Manager
           StatefulShellBranch(
             routes: [
-              GoRoute(
+              MaterialGoRoute(
                 path: '/file-manager',
                 name: RouteNames.fileManager,
                 builder: (context, state) =>
@@ -420,7 +466,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           // Tab 5: Meetings
           StatefulShellBranch(
             routes: [
-              GoRoute(
+              MaterialGoRoute(
                 path: '/meetings',
                 name: RouteNames.meetings,
                 builder: (context, state) =>
@@ -432,7 +478,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
 
       // ── Home Sub-Screens (pushed on top, no bottom nav) ────────────
-      GoRoute(
+      MaterialGoRoute(
         path: '/view-profile/:id',
         name: RouteNames.viewProfile,
         builder: (context, state) {
@@ -440,7 +486,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return CreativeProfileScreen(id: id);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/recommended/:id',
         name: RouteNames.recommendedDetails,
         builder: (context, state) {
@@ -451,12 +497,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           return RecommendedCreativeDetailScreen(id: id, bookingId: bookingId);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/change-location',
         name: RouteNames.changeLocation,
         builder: (context, state) => const ChangeLocationScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/finding-perfect',
         name: RouteNames.findingPerfect,
         builder: (context, state) {
@@ -468,7 +514,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/payment-method/:bookingId',
         name: RouteNames.paymentMethod,
         builder: (context, state) {
@@ -478,7 +524,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
 
       // ── New Booking Flow ───────────────────────────────────────────
-      GoRoute(
+      MaterialGoRoute(
         path: '/content-type',
         name: RouteNames.contentType,
         builder: (context, state) {
@@ -490,7 +536,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // ── Book-a-Shoot v2 flow (redesign) ──────────────────────────────
       // New screens live alongside the v1 routes above; the Book tab keeps
       // pointing at v1 until the v2 flow is fully wired (Milestone C).
-      GoRoute(
+      MaterialGoRoute(
         path: '/content-type-v2',
         name: RouteNames.contentTypeV2,
         builder: (context, state) {
@@ -501,7 +547,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/shoot-type-v2',
         name: RouteNames.shootTypeV2,
         builder: (context, state) {
@@ -509,10 +555,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ShootTypeV2Screen(
             bookingId: draft.bookingId ?? 0,
             contentType: draft.contentType,
+            initialShootTypeName: draft.shootTypeName,
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/when-where',
         name: RouteNames.whenWhere,
         builder: (context, state) {
@@ -524,7 +571,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/creative-brief',
         name: RouteNames.creativeBrief,
         builder: (context, state) {
@@ -536,7 +583,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/partner-preference',
         name: RouteNames.partnerPreference,
         builder: (context, state) {
@@ -551,7 +598,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/creative-team',
         name: RouteNames.creativeTeam,
         builder: (context, state) {
@@ -564,7 +611,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/editing',
         name: RouteNames.editing,
         builder: (context, state) {
@@ -577,7 +624,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/partner-selection',
         name: RouteNames.partnerSelection,
         builder: (context, state) {
@@ -590,7 +637,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/add-ons',
         name: RouteNames.addOns,
         builder: (context, state) {
@@ -605,7 +652,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/review-confirm-v2',
         name: RouteNames.reviewConfirmV2,
         builder: (context, state) {
@@ -622,7 +669,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
 
-      GoRoute(
+      MaterialGoRoute(
         path: '/video-shoot-type',
         name: RouteNames.videoShootType,
         builder: (context, state) {
@@ -633,7 +680,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/shoot-date-time',
         name: RouteNames.shootDateTime,
         builder: (context, state) {
@@ -645,7 +692,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/more-details',
         name: RouteNames.moreDetails,
         builder: (context, state) {
@@ -657,7 +704,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/crew-size-matching',
         name: RouteNames.crewSizeMatching,
         builder: (context, state) {
@@ -669,7 +716,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/select-dream-team',
         name: RouteNames.selectDreamTeam,
         builder: (context, state) {
@@ -681,7 +728,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/review-confirm/:bookingId',
         name: RouteNames.reviewConfirm,
         builder: (context, state) {
@@ -689,7 +736,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ShootReviewScreen(bookingId: bookingId);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/commas-checkout/:bookingId',
         name: RouteNames.commasCheckout,
         builder: (context, state) {
@@ -701,12 +748,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/payment-failed',
         name: RouteNames.paymentFailed,
         builder: (context, state) => const PaymentFailedScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/payment-success/:bookingId',
         name: RouteNames.paymentSuccess,
         builder: (context, state) {
@@ -722,7 +769,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
 
       // ── Booking Management ─────────────────────────────────────────
-      GoRoute(
+      MaterialGoRoute(
         path: '/booking-summary/:bookingId',
         name: RouteNames.bookingEventSummary,
         builder: (context, state) {
@@ -735,7 +782,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/chat',
         name: RouteNames.chat,
         builder: (context, state) {
@@ -746,7 +793,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
         routes: [
-          GoRoute(
+          MaterialGoRoute(
             path: 'details',
             name: RouteNames.chatDetails,
             builder: (context, state) {
@@ -758,7 +805,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
         ],
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/manage-booking/:bookingId',
         name: RouteNames.manageBooking,
         builder: (context, state) {
@@ -790,7 +837,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/booking-review-confirm/:bookingId',
         name: RouteNames.bookingReviewConfirm,
         builder: (context, state) {
@@ -798,7 +845,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ShootEditReviewScreen(bookingId: bookingId);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/cancel-booking/:bookingId',
         name: RouteNames.cancelBooking,
         builder: (context, state) {
@@ -828,7 +875,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/select-booking-type/:bookingId',
         name: RouteNames.selectBookingType,
         builder: (context, state) {
@@ -836,19 +883,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ShootTypeSelectionScreen(bookingId: bookingId);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/shoot-updated',
         name: RouteNames.shootUpdated,
         builder: (context, state) => const ShootUpdateSuccessScreen(),
       ),
 
       // ── Profile ────────────────────────────────────────────────────
-      GoRoute(
+      MaterialGoRoute(
         path: '/profile',
         name: RouteNames.profile,
         builder: (context, state) => const ProfileScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/crop-image',
         name: RouteNames.cropImage,
@@ -860,7 +907,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/signup-crop-image',
         name: RouteNames.cropImageSignup,
@@ -872,7 +919,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/profile-crop-image',
         name: RouteNames.cropImageProfile,
@@ -884,14 +931,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: '/edit-profile',
         name: RouteNames.editProfile,
         pageBuilder: (context, state) =>
             MaterialPage(key: state.pageKey, child: const EditProfileScreen()),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/change-password',
         name: RouteNames.changePassword,
         builder: (context, state) {
@@ -899,7 +946,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ChangePasswordScreen(email: email);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/profile-otp',
         name: RouteNames.profileOtp,
         builder: (context, state) {
@@ -907,7 +954,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ProfileOtpScreen(email: email);
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/profile-new-password',
         name: RouteNames.profileNewPassword,
         builder: (context, state) {
@@ -918,61 +965,76 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/booking-history',
         name: RouteNames.bookingHistory,
         builder: (context, state) => const ShootHistoryScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/favourites',
         name: RouteNames.favourites,
         builder: (context, state) => const FavoritesScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/app-preferences',
         name: RouteNames.appPreferences,
         builder: (context, state) => const AppPreferencesScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
+        path: '/account-deletion-pending',
+        name: RouteNames.accountDeletionPending,
+        builder: (_, _) => const AccountDeletionPendingScreen(),
+      ),
+      MaterialGoRoute(
+        path: '/cancel-account-deletion',
+        name: RouteNames.cancelAccountDeletion,
+        builder: (_, _) => const CancelAccountDeletionScreen(),
+      ),
+      MaterialGoRoute(
         path: '/delete-account',
         name: RouteNames.deleteAccount,
         builder: (context, state) => const DeleteAccountScreen(),
       ),
-      GoRoute(
+      MaterialGoRoute(
         path: '/delete-account-otp',
         name: RouteNames.deleteAccountOtp,
         builder: (context, state) => const DeleteAccountOtpScreen(),
       ),
+      MaterialGoRoute(
+        path: '/delete-account-success',
+        name: RouteNames.deleteAccountSuccess,
+        builder: (context, state) => const DeleteAccountSuccessScreen(),
+      ),
 
       ///
       // ── Drawer ────────────────────────────────────────────────────
-      GoRoute(
+      MaterialGoRoute(
         path: '/file-manager',
         name: RouteNames.fileManager,
         builder: (context, state) => const FileManagerScreen(),
       ),
       ...fileManagerRoutes,
 
-      GoRoute(
+      MaterialGoRoute(
         path: '/meetings',
         name: RouteNames.meetings,
         builder: (context, state) => const MeetingsScreen(),
       ),
 
-      GoRoute(
+      MaterialGoRoute(
         path: '/meeting/create',
         name: RouteNames.meetingCreate,
         builder: (context, state) => const CreateMeetingScreen(),
       ),
 
-      GoRoute(
+      MaterialGoRoute(
         path: '/meeting/edit/:id',
         name: RouteNames.meetingEdit,
         builder: (context, state) =>
             EditMeetingScreen(meetingId: state.pathParameters['id']!),
       ),
 
-      GoRoute(
+      MaterialGoRoute(
         path: '/meeting/scheduled',
         name: RouteNames.meetingScheduled,
         builder: (context, state) => const MeetingScheduledScreen(),
@@ -1110,70 +1172,6 @@ class _MainShell extends ConsumerWidget {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildNavigationRail(BuildContext context, WidgetRef ref) {
-    return NavigationRail(
-      backgroundColor: AppColors.background,
-      selectedIndex: navigationShell.currentIndex,
-      labelType: NavigationRailLabelType.all,
-      selectedIconTheme: const IconThemeData(color: AppColors.white, size: 24),
-      unselectedIconTheme: const IconThemeData(
-        color: AppColors.white70,
-        size: 24,
-      ),
-      selectedLabelTextStyle: AppTextStyles.labelSmall.copyWith(
-        color: AppColors.white,
-      ),
-      unselectedLabelTextStyle: AppTextStyles.labelSmall.copyWith(
-        color: AppColors.white70,
-      ),
-      onDestinationSelected: (index) {
-        final isGuest = ref.read(guestModeProvider);
-        if (isGuest && index != 0) {
-          showLoginDialog(context);
-          return;
-        }
-        if (index == 1) {
-          startNewBooking(context);
-          return;
-        }
-        navigationShell.goBranch(
-          index,
-          initialLocation: index == navigationShell.currentIndex,
-        );
-      },
-      destinations: [
-        NavigationRailDestination(
-          icon: _railSvgIcon(AppAssets.inactiveHome),
-          selectedIcon: _railSvgIcon(AppAssets.activeHome),
-          label: const Text('Home'),
-        ),
-        NavigationRailDestination(
-          icon: _railSvgIcon(AppAssets.inactiveBookShoot),
-          selectedIcon: _railSvgIcon(AppAssets.activeBookShoot),
-          label: const Text('Book'),
-        ),
-        NavigationRailDestination(
-          icon: _railSvgIcon(AppAssets.inactiveMyShoot),
-          selectedIcon: _railSvgIcon(AppAssets.activeMyShoot),
-          label: const Text('Shoots'),
-        ),
-        NavigationRailDestination(
-          icon: _railSvgIcon(AppAssets.inactiveMessages),
-          selectedIcon: _railSvgIcon(AppAssets.activeMessages),
-          label: const Text('Messages'),
-        ),
-      ],
-    );
-  }
-
-  Widget _railSvgIcon(String path) {
-    return SizedBox(
-      width: 24,
-      height: 24,
-      child: SvgPicture.asset(path, fit: BoxFit.contain),
     );
   }
 
