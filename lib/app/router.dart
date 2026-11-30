@@ -2,6 +2,9 @@ import '../core/providers/account_status_provider.dart';
 import '../core/notifications/push_notification_service.dart';
 import '../features/account_deletion/presentation/deletion_provider.dart';
 import '../features/account_deletion/presentation/account_recovery_screens.dart';
+import '../core/providers/account_status_provider.dart';
+import '../features/account_deletion/presentation/deletion_provider.dart';
+import '../features/account_deletion/presentation/account_recovery_screens.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -1006,6 +1009,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: RouteNames.appPreferences,
         builder: (context, state) => const AppPreferencesScreen(),
       ),
+      MaterialGoRoute(
+        path: '/account-deletion-pending',
+        name: RouteNames.accountDeletionPending,
+        builder: (_, _) => const AccountDeletionPendingScreen(),
+      ),
+      MaterialGoRoute(
+        path: '/cancel-account-deletion',
+        name: RouteNames.cancelAccountDeletion,
+        builder: (_, _) => const CancelAccountDeletionScreen(),
+      ),
+
       MaterialGoRoute(
         path: '/notification-settings',
         name: RouteNames.notificationSettings,

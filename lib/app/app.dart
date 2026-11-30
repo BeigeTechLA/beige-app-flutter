@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/providers/timezone_provider.dart';
 import '../core/notifications/push_token_sync_provider.dart';
 import '../core/restoration/app_lifecycle_observer.dart';
+import '../core/restoration/app_lifecycle_observer.dart';
 import '../core/restoration/restoration_providers.dart';
 import '../core/utils/date_time_utils.dart';
 import '../features/messages/presentation/providers/messages_repository_provider.dart';
