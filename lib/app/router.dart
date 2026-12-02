@@ -1027,16 +1027,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       ...notificationRoutes,
       MaterialGoRoute(
-        path: '/account-deletion-pending',
-        name: RouteNames.accountDeletionPending,
-        builder: (_, _) => const AccountDeletionPendingScreen(),
-      ),
-      MaterialGoRoute(
-        path: '/cancel-account-deletion',
-        name: RouteNames.cancelAccountDeletion,
-        builder: (_, _) => const CancelAccountDeletionScreen(),
-      ),
-      MaterialGoRoute(
         path: '/delete-account',
         name: RouteNames.deleteAccount,
         builder: (context, state) => const DeleteAccountScreen(),

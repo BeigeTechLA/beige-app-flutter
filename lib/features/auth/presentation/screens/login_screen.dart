@@ -99,8 +99,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     if (kDebugMode) {
-      emailController.text = 'parth@revurge.com';
-      passwordController.text = '12345678';
+      emailController.text = 'pranav+RPclientSmeet@revurge.com';
+      passwordController.text = 'password1';
     } else {
       _loadSavedCredentials();
     }
