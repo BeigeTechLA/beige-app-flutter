@@ -18,16 +18,16 @@ class NotificationRemoteSource {
     String? category,
   }) async {
     try {
-      final Map<String, dynamic> queryParams = {
-        'page': page,
-        'limit': limit,
-      };
+      final Map<String, dynamic> queryParams = {'page': page, 'limit': limit};
       if (status != null && status.isNotEmpty) queryParams['status'] = status;
       if (search != null && search.isNotEmpty) queryParams['search'] = search;
-      if (category != null && category.isNotEmpty) queryParams['category'] = category;
+      if (category != null && category.isNotEmpty)
+        queryParams['category'] = category;
 
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] GET /${ApiEndpoints.notifications} - Query: $queryParams');
+        debugPrint(
+          '[NOTIFICATION API] GET /${ApiEndpoints.notifications} - Query: $queryParams',
+        );
       }
 
       final response = await _client.dio.get(
@@ -36,13 +36,17 @@ class NotificationRemoteSource {
       );
 
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] GET /${ApiEndpoints.notifications} - Status: ${response.statusCode}');
+        debugPrint(
+          '[NOTIFICATION API] GET /${ApiEndpoints.notifications} - Status: ${response.statusCode}',
+        );
       }
 
       return response.data as Map<String, dynamic>;
     } catch (e) {
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] GET /${ApiEndpoints.notifications} - Error: $e');
+        debugPrint(
+          '[NOTIFICATION API] GET /${ApiEndpoints.notifications} - Error: $e',
+        );
       }
       rethrow;
     }
@@ -52,19 +56,25 @@ class NotificationRemoteSource {
   Future<Map<String, dynamic>> getNotificationCounts() async {
     try {
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] GET /${ApiEndpoints.notificationCounts} - Requesting counts...');
+        debugPrint(
+          '[NOTIFICATION API] GET /${ApiEndpoints.notificationCounts} - Requesting counts...',
+        );
       }
 
       final response = await _client.dio.get(ApiEndpoints.notificationCounts);
 
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] GET /${ApiEndpoints.notificationCounts} - Status: ${response.statusCode}, Response: ${response.data}');
+        debugPrint(
+          '[NOTIFICATION API] GET /${ApiEndpoints.notificationCounts} - Status: ${response.statusCode}, Response: ${response.data}',
+        );
       }
 
       return response.data as Map<String, dynamic>;
     } catch (e) {
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] GET /${ApiEndpoints.notificationCounts} - Error: $e');
+        debugPrint(
+          '[NOTIFICATION API] GET /${ApiEndpoints.notificationCounts} - Error: $e',
+        );
       }
       rethrow;
     }
@@ -74,19 +84,30 @@ class NotificationRemoteSource {
   Future<void> markAllAsRead() async {
     try {
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] PATCH /${ApiEndpoints.notificationsReadAll} - Marking all as read...');
+        debugPrint(
+          '[NOTIFICATION API] PATCH /${ApiEndpoints.notificationsReadAll} - Marking all as read...',
+        );
       }
 
-      final response = await _client.dio.patch(ApiEndpoints.notificationsReadAll);
+      final response = await _client.dio.patch(
+        ApiEndpoints.notificationsReadAll,
+      );
 
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] PATCH /${ApiEndpoints.notificationsReadAll} - Status: ${response.statusCode}');
+        debugPrint(
+          '[NOTIFICATION API] PATCH /${ApiEndpoints.notificationsReadAll} - Status: ${response.statusCode}',
+        );
       }
     } catch (e) {
       if (kDebugMode) {
-        debugPrint('[NOTIFICATION API] PATCH /${ApiEndpoints.notificationsReadAll} - Error: $e');
+        debugPrint(
+          '[NOTIFICATION API] PATCH /${ApiEndpoints.notificationsReadAll} - Error: $e',
+        );
       }
       rethrow;
     }
   }
+
+  Future<void> markAsRead(String id) async =>
+      _client.dio.patch(ApiEndpoints.notificationRead(id));
 }

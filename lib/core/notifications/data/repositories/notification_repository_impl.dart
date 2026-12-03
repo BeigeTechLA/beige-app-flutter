@@ -1,5 +1,4 @@
 import '../../domain/models/notification_counts.dart';
-import '../../domain/models/notification_item.dart';
 import '../../domain/repositories/notification_repository.dart';
 import '../models/notification_dto.dart';
 import '../sources/notification_remote_source.dart';
@@ -11,7 +10,7 @@ class NotificationRepositoryImpl implements NotificationRepository {
   final NotificationRemoteSource _remoteSource;
 
   @override
-  Future<List<NotificationItem>> getNotifications({
+  Future<NotificationPage> getNotifications({
     int page = 1,
     int limit = 20,
     String? status,
@@ -26,14 +25,21 @@ class NotificationRepositoryImpl implements NotificationRepository {
       category: category,
     );
     final dto = NotificationListResponseDto.fromJson(response);
-    return dto.data;
+    return NotificationPage(
+      items: dto.data,
+      hasMore:
+          dto.data.length == limit ||
+          (dto.data.isNotEmpty && page * limit < dto.totalCount),
+    );
   }
 
   @override
   Future<NotificationCounts> getNotificationCounts() async {
     final response = await _remoteSource.getNotificationCounts();
     if (response['data'] != null) {
-      return NotificationCounts.fromJson(response['data'] as Map<String, dynamic>);
+      return NotificationCounts.fromJson(
+        response['data'] as Map<String, dynamic>,
+      );
     }
     return const NotificationCounts();
   }
@@ -42,4 +48,7 @@ class NotificationRepositoryImpl implements NotificationRepository {
   Future<void> markAllAsRead() async {
     await _remoteSource.markAllAsRead();
   }
+
+  @override
+  Future<void> markAsRead(String id) => _remoteSource.markAsRead(id);
 }

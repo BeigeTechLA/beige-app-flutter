@@ -116,6 +116,7 @@ abstract class ApiEndpoints {
   static const String notifications = 'app-notifications';
   static const String notificationCounts = 'app-notifications/counts';
   static const String notificationsReadAll = 'app-notifications/read-all';
+  static String notificationRead(String id) => 'app-notifications/$id/read';
 
   // ───── File Manager (FM7 real endpoints) ────────────────────────────────
   static const String fileManagerRoot = 'file-manager/root';
