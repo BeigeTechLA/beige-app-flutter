@@ -1,10 +1,10 @@
 # Commas to Whop payment migration plan
 
-Status: Whop sandbox flow implemented and committed as `3a1463d`; follow-up alignment with the confirmed backend contract is in progress.
+Status: Whop sandbox client flow implemented in commits `3a1463d` and `20b5eb9`. Backend contract answers B1–B10 are recorded below; B7 retry behavior and B11 sandbox acceptance remain open. Real sandbox end-to-end validation, verified 3DS handling, and production configuration remain open.
 
 Scope: Migrate both the current booking review flow and the older shoot review payment entry point to shared Whop checkout logic.
 
-Status key: Complete | Not started | Awaiting backend | Awaiting integration verification.
+Status key: Complete | Pending app change | Awaiting sandbox verification | Awaiting backend enhancement/configuration.
 
 ## Required payment flow
 
@@ -17,7 +17,7 @@ Status key: Complete | Not started | Awaiting backend | Awaiting integration ver
 7. Poll `GET /api/payment/whop/sandbox/:checkoutId/status?payment_id=pay_...`.
 8. Show booking success only when the backend returns `confirmed == true`.
 
-The mapping of `:checkoutId` to `checkout_session_id` and the status response envelope must be confirmed with the backend. Supplied endpoints are sandbox endpoints; production behavior is not yet specified.
+Confirmed: `:checkoutId` is `data.checkout_session_id`; status returns top-level `confirmed`. All APIs use existing client authentication and mobile headers. Current endpoints and Whop environment are sandbox only.
 
 ## Payment outcome rules
 
@@ -26,11 +26,11 @@ The mapping of `:checkoutId` to `checkout_session_id` and the status response en
 | Card input validation error | Keep checkout open and display the element's validation feedback. |
 | Token created | Submit it once to the backend; do not show success. |
 | Confirmation returns payment ID | Start status verification. |
-| Explicit terminal decline/failure | Display a safe message and allow only the documented retry flow. |
-| Additional authentication required | Perform the supported element authentication flow, then verify backend status. |
+| HTTP 400/404/409 confirmation response | Show a payment status unavailable/review message appropriate to the response; do not infer a card decline or automatically retry. |
+| Confirmation returns `clientSecret` | Authentication flow remains unverified; do not claim success, keep payment processing and check status where payment ID is available. |
 | `confirmed: true` | Show booking success. |
-| `confirmed: false` without terminal failure | Keep the payment pending. |
-| Network error or confirmation timeout | Treat the outcome as unknown and recover status before allowing another charge. |
+| `confirmed: false` | Keep the payment processing/pending. It is not a failure state. |
+| HTTP 502, network error, or confirmation timeout | Show Payment status unavailable; do not retry confirmation or create another checkout because outcome may be unknown and status cannot be queried without payment ID. |
 | Polling timeout | Show pending confirmation with a Check status action. |
 | WebView closes after submission | Preserve payment identifiers and verify status on return. |
 | WebView load error before submission | Offer reload; do not classify it as a payment decline. |
@@ -43,10 +43,10 @@ Raw card details remain inside the secure element. Do not log confirmation token
 |---|---|
 | Identify Commas entry points, routes, repositories, and polling | Complete |
 | Establish submit → paymentsheet → token → confirm → status sequence | Complete |
-| Confirm checkout ID mapping and response schemas | Awaiting backend |
-| Confirm failure, authentication, retry, and recovery behavior | Awaiting backend |
-| Verify Whop element initialization and Flutter WebView requirements | Awaiting integration verification |
-| Confirm sandbox and production configuration | Awaiting backend |
+| Confirm checkout ID mapping and response schemas | Complete (B1) |
+| Record current error, idempotency, and lost-response recovery limits | Complete (B3, B5, B6) |
+| Verify Whop element initialization against backend-created checkout sessions on real sandbox | Awaiting sandbox verification |
+| Confirm current sandbox and production configuration | Sandbox confirmed; production pending (B10) |
 
 Completion criteria: Documented request/response examples and a defined action for each payment outcome. Verify that the element supports the proposed WebView host before committing to its asset implementation.
 
@@ -54,12 +54,12 @@ Completion criteria: Documented request/response examples and a defined action f
 
 | Task | Status |
 |---|---|
-| Create a Whop checkout model with account and session identifiers | Not started |
-| Create typed confirmation and status models | Not started |
-| Send `payment_method: whop` to paymentsheet | Not started |
-| Add confirmation request | Not started |
-| Add status request with `payment_id` query parameter | Not started |
-| Validate fields and map documented errors to app states | Not started |
+| Create a Whop checkout model with account and session identifiers | Complete |
+| Create typed confirmation and status models | Complete |
+| Send `payment_method: whop` to paymentsheet | Complete |
+| Add confirmation request | Complete |
+| Add status request with `payment_id` query parameter | Complete |
+| Validate fields and map documented errors to app states | Partial; uncertain outcomes remain pending |
 
 Completion criteria: Session creation, confirmation, and status checks work independently of screen code.
 
@@ -67,13 +67,13 @@ Completion criteria: Session creation, confirmation, and status checks work inde
 
 | Task | Status |
 |---|---|
-| Add WhopCheckoutScreen using the existing WebView dependency where supported | Not started |
-| Initialize the secure element from backend session data | Not started |
-| Add a controlled bridge for readiness, validation, and token events | Not started |
-| Send only the confirmation token to backend confirmation | Not started |
-| Add loading, validation, submission, and recoverable error states | Not started |
-| Prevent duplicate taps and repeated confirmation submissions | Not started |
-| Implement additional authentication using the verified contract | Awaiting backend |
+| Add WhopCheckoutScreen using the existing WebView dependency where supported | Complete; live sandbox validation pending |
+| Initialize the secure element from backend session data | Implemented; real session binding needs sandbox verification |
+| Add a controlled bridge for readiness, validation, and token events | Complete; native iOS fixture passes |
+| Send only the confirmation token to backend confirmation | Complete |
+| Add loading, validation, submission, processing, and unavailable states | Complete |
+| Prevent duplicate taps and automatic repeated confirmation submissions | Complete |
+| Verify and implement additional authentication using sandbox 3DS cases | Awaiting backend sandbox validation (B4, B11) |
 
 Completion criteria: Card entry and submission work with clear validation feedback and supported authentication handling. Restrict bridge messages and navigation to the intended checkout context.
 
@@ -81,17 +81,17 @@ Completion criteria: Card entry and submission work with clear validation feedba
 
 | Task | Status |
 |---|---|
-| Retain booking, checkout, and payment identifiers for recovery | Not started |
-| Check immediately after confirmation, then poll every three seconds | Not started |
-| Prevent overlapping requests | Not started |
-| Gate success strictly on `confirmed == true` | Not started |
-| Handle documented terminal failures separately from pending | Not started |
-| Treat network errors and polling timeout as unresolved outcomes | Not started |
-| Add a pending state with Check status | Not started |
-| Stop polling on disposal/background and resume verification on return | Not started |
-| Recover payment ID when confirmation response is lost | Awaiting backend |
+| Retain booking, checkout, and available payment identifiers for recovery | Complete; payment ID unavailable if confirm response is lost |
+| Check immediately after confirmation, then poll every three seconds | Complete |
+| Prevent overlapping requests | Complete |
+| Gate success strictly on top-level `confirmed == true` | Complete |
+| Keep current status `false` pending; distinguish terminal failures when backend adds them | Pending backend contract enhancement |
+| Treat network errors and polling timeout as unresolved outcomes | Complete |
+| Add processing/unavailable state and Check status when payment ID exists | Complete |
+| Stop polling on disposal/background and resume verification on return | Complete |
+| Recover payment ID when confirmation response is lost | Not supported by backend (B6) |
 
-Proposed polling limit: Two minutes per active verification period, followed by a pending state. A status retry must query the existing payment, not create another charge. Recovery should survive app restart using non-sensitive identifiers scoped to the signed-in user; final behavior depends on backend lookup support.
+The app polls every three seconds for up to two minutes, then shows a pending state with manual status check when a payment ID is known. The backend has no pending-duration, interval, or reconciliation guarantee. If confirmation fails before returning a payment ID, status cannot be queried; app preserves the submitted marker, displays status unavailable, and must not create a checkout or retry confirmation automatically.
 
 Completion criteria: Delayed webhooks and interrupted checkout cannot cause false success, false decline, or an automatic duplicate charge.
 
@@ -113,40 +113,50 @@ Completion criteria: Both entry points use the same payment outcome rules. Booki
 | Task | Status |
 |---|---|
 | Test requests, response parsing, and missing required fields | Complete |
-| Test pending → confirmed and pending → explicit failure | Not started |
-| Test declines, invalid tokens, expired sessions, and authentication | Not started |
+| Test pending → confirmed and pending behavior (`confirmed: false` remains pending) | Complete in mocked tests; real webhook path pending |
+| Test invalid tokens and ownership/session errors (400/404/409), provider errors (502), declines, expiry, and 3DS | API errors modeled; decline/expiry/3DS require sandbox validation (B11) |
 | Test interrupted confirmation, duplicate taps, dismissal, and resume | Complete in mocked tests; backend recovery remains unverified |
 | Verify redirects, WebView errors, and false confirmation never trigger success | Complete in mocked tests |
 | Test polling cancellation and non-overlapping requests | Complete |
 | Run relevant Flutter tests and static analysis | Partial; focused pass, full suite has unrelated failures |
-| Exercise sandbox checkout on Android and iOS | Pending real backend session; iOS fixture passes |
+| Exercise sandbox checkout on Android and iOS, including webhook and interruption cases | Pending backend sandbox session and scenarios (B11) |
 | Validate production configuration before production rollout | Awaiting backend |
 
 Completion criteria: Relevant automated checks pass and documented sandbox scenarios pass on both mobile platforms.
 
-## Backend open questions and blockers
+## Backend decisions recorded
 
-These are contract questions, not permission requests. Planning and isolated scaffolding can proceed, but complete checkout behavior cannot be finalized without the relevant answers.
+B1–B6 and B8–B10 are answered. These are fixed assumptions for the current client implementation; B4, B5, and B9 still need runtime verification.
 
-| ID | Question | Impact / blocker |
+| ID | Confirmed answer | Client consequence |
 |---|---|---|
-| B1 | Does `:checkoutId` equal `data.checkout_session_id`? Provide complete paymentsheet, confirm, and status examples, including HTTP errors. | Blocks final request wiring and response parsing. |
-| B2 | Where is `confirmed` located? What documented statuses distinguish pending, failed, canceled, expired, and authentication required? | Blocks reliable terminal failure handling. `confirmed: false` alone is insufficient. |
-| B3 | Which error codes, user-safe messages, and retry eligibility fields are returned? | Blocks precise error presentation and retry decisions. |
-| B4 | How does confirmation request 3DS/additional authentication, and which fields must the element consume? How is cancellation reported? | Blocks payments requiring additional authentication. |
-| B5 | Does confirmation support idempotency? How is an attempt identified, and what is returned for repeated requests? | Blocks safe confirmation retry behavior. |
-| B6 | Can status/payment ID be recovered by checkout ID or booking ID when the confirm response is lost? | Blocks reliable recovery after an ambiguous timeout or app restart. |
-| B7 | After a decline or expiry, must the app create a new token, session, or both? Can the submitted booking be reused? | Blocks final retry implementation. |
-| B8 | Does `confirmed: true` guarantee payment completion and booking confirmation? | Blocks validating the booking success guarantee. |
-| B9 | How are delayed/failed webhooks reconciled? What polling interval/rate limits and pending duration should the app expect? | Determines pending/reconciliation behavior. |
-| B10 | What are the production endpoints and element environment settings? | Blocks production rollout; sandbox work can proceed. |
-| B11 | Which sandbox test cases cover success, declines, authentication, and delayed confirmation? | Blocks complete end-to-end acceptance testing. |
+| B1 | **Answered.** `:checkoutId` equals `data.checkout_session_id`. Paymentsheet returns `data` with `booking_id`, `provider: whop`, `environment: sandbox`, `account_id`, `checkout_session_id`, subtotal/fee/amount/currency. Confirm success returns `data.paymentId`, `data.status`, and nullable `data.clientSecret`. Status returns top-level `confirmed`. All APIs use existing auth and mobile headers. | Client paths and basic parsing align. Confirm parser should accept top-level `data` or status root. |
+| B2 | **Answered.** Status has top-level `confirmed` only; `false` means not yet confirmed/unknown. | Client must continue treating false as pending; terminal outcomes cannot be distinguished. |
+| B3 | **Answered with current limits.** 400 invalid/missing token; 404 missing/unowned checkout or sandbox disabled; 409 already paid; 502 generic provider/timeout failure. No structured decline or retry fields. Backend 502 message says refresh, but timeout can be uncertain. | Do not take “refresh” as permission to resubmit. Keep unknown outcomes unavailable/pending. |
+| B4 | **Partially answered.** Confirmation passes through nullable `clientSecret`; status semantics, authentication requirement, cancellation, redirects, and recovery are unverified. | Requires sandbox 3DS verification before releasing authentication flow. |
+| B5 | **Partially answered.** Backend sends `beige-whop-<checkoutId>` as Whop idempotency key. Concurrent/repeated calls, changed tokens, failed attempts, and repeated responses are untested; different checkouts have different keys. | No automatic client retry; duplicate/retry behavior needs sandbox coverage. |
+| B6 | **Answered: not supported.** Status requires `payment_id`; backend cannot recover payment ID using checkout or booking ID if confirm response is lost. | App cannot resolve an ambiguous confirmation; preserve marker and show status unavailable. Backend enhancement needed. |
+| B7 | **Open.** Safe retry after decline/expiry and booking reuse are undefined pending sandbox testing. | Do not automatically create a checkout or retry payment. |
+| B8 | **Answered with scope.** In mobile webhook flow, true means the supplied payment ID matches the checkout finalized as paid; webhook validation and booking payment updates are in one DB transaction. Downstream workspace sync/notifications may still fail; end-to-end is not yet verified. | Safe to show payment/booking success per supplied contract; do not imply downstream integrations completed. |
+| B9 | **Answered with limits.** No frontend polling interval, pending guarantee, automated reconciliation contract, or verified webhook delivery/retry behavior. Webhook processing errors are returned. | Keep bounded polling and pending UI; long-term reconciliation remains a backend concern. |
+| B10 | **Answered.** Current implementation is sandbox only; production endpoints, credentials, webhooks, and element settings are not implemented or validated. | Production rollout blocked. |
+| B11 | **Open test plan.** Must test success/webhook, decline and expired token, 3DS success/cancel, confirm timeout or app close, delayed/failed/repeated webhook, repeated confirm, and second checkout for same booking. | Real sandbox acceptance remains blocked on backend test access/results. |
+
+## Remaining open items
+
+| ID | Open item | Status / effect |
+|---|---|---|
+| B7 | Retry after decline or expiry, including token/session recreation and booking reuse | Awaiting backend sandbox results; client must not offer an automatic retry. |
+| B11 | Execute success/webhook, decline/expiry, 3DS success/cancel, timeout/app-close, delayed/failed/repeated webhook, repeated confirm, and second-checkout scenarios | Awaiting sandbox session and backend test results. |
+| App | Handle recoverable payment ID lookup after a lost confirm response | Backend capability absent; current UI shows unavailable and blocks new checkout/payment. |
+| App | Verify 3DS and checkout session binding in live Whop sandbox on Android and iOS | Pending end-to-end testing. |
+| App | Configure production API paths, credentials, webhook and Whop Elements environment | Backend has not implemented production setup; production stays disabled. |
 
 ### Integration verification outside the backend contract
 
-- Obtain the exact Whop secure-element SDK/example supported by this backend flow, including how `account_id` and `checkout_session_id` are supplied.
+- Validate secure-element initialization and checkout-session binding using a real backend-created sandbox session.
 - Verify supported WebView origins, HTTPS/hosting requirements, navigation, and authentication callbacks on Android and iOS.
-- Decide between a bundled HTML host and a controlled HTTPS checkout page based on verified SDK requirements. A hosted page is an additional deliverable if required.
+- Confirm 3DS navigation and cancellation behavior in Android and iOS WebViews before enabling that path.
 - Reference consulted during planning: [Whop payment component guide](https://whop.com/network/components/checkout/). Exact session initialization and mobile support still need verification.
 
 ## Code file change table
@@ -163,7 +173,7 @@ Paths are relative to the repository root. New names are proposed and may be ref
 | `lib/features/payment/data/repositories/payment_repository_impl.dart` | Implement Whop operations and mapping. |
 | `lib/features/payment/data/datasources/payment_remote_datasource.dart` | Send Whop requests and replace Commas defaults. |
 | `lib/features/payment/presentation/providers/payment_providers.dart` | Wire shared dependencies. |
-| `lib/features/payment/presentation/providers/whop_checkout_notifier.dart` (new) | Own checkout state, confirmation, retries, and recovery. |
+| `lib/features/payment/presentation/providers/whop_checkout_notifier.dart` (new) | Own checkout state, single confirmation, status polling, and unresolved-outcome handling. |
 | `lib/features/payment/presentation/providers/checkout_status_poller.dart` | Support confirmation, terminal failure, timeout, and cancellation. |
 | `lib/features/booking/presentation/screens/whop_checkout_screen.dart` (new) | Display secure checkout and outcome states. |
 | `assets/payment/whop_checkout.html` (conditional new) | Host the element and bridge only if a bundled host is supported. |
