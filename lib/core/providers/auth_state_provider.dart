@@ -52,10 +52,11 @@ class AuthStateNotifier extends Notifier<bool> {
     // from `SecureTokenStorage` and `push_session_id` from `SharedPreferences`.
     // Only attempt network DELETE on explicit logout (when the JWT is still
     // valid), not on 401 session expiry (which would fail with 401 again).
-    final pushService = PushNotificationService.instance;
-    pushService.onTokenRefreshed = null;
-    final sessionId = pushService.lastSessionId ?? await PushSessionId.peek();
-    pushService.clearSession();
+    // Null-safe: a missing Firebase must not abort session cleanup.
+    final pushService = _pushServiceOrNull();
+    pushService?.onTokenRefreshed = null;
+    final sessionId = pushService?.lastSessionId ?? await PushSessionId.peek();
+    pushService?.clearSession();
     if (emitLogoutEvent && sessionId != null && sessionId.isNotEmpty) {
       await _cleanUp('push token', () async {
         final result = await ref
@@ -98,6 +99,15 @@ class AuthStateNotifier extends Notifier<bool> {
         await AnalyticsService.logEvent(AnalyticsEvents.logout);
       }
     });
+  }
+
+  /// Null when Firebase is unavailable: nothing was ever registered.
+  PushNotificationService? _pushServiceOrNull() {
+    try {
+      return PushNotificationService.instance;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _cleanUp(String label, Future<void> Function() action) async {

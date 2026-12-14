@@ -51,7 +51,9 @@ final pushTokenSyncProvider = Provider<void>((ref) {
             );
           }
           await Future<void>.delayed(const Duration(seconds: 3));
-          if (!ref.read(authStateProvider)) return;
+          // The token may have rotated while waiting.
+          if (service.fcmToken != token) return;
+          if (!ref.mounted || !ref.read(authStateProvider)) return;
           final retryResult = await repo.saveToken(
             fcmToken: token,
             sessionId: sessionId,
@@ -87,7 +89,7 @@ final pushTokenSyncProvider = Provider<void>((ref) {
     // and register it immediately for the authenticated session.
     unawaited(
       service.ensureToken().then((token) {
-        if (token != null && token.isNotEmpty && ref.read(authStateProvider)) {
+        if (token != null && token.isNotEmpty && ref.mounted && ref.read(authStateProvider)) {
           return syncToken(token);
         }
       }),
