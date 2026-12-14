@@ -94,9 +94,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('explicit failure stays on checkout with safe guidance', (
-    tester,
-  ) async {
+  testWidgets('false status remains processing', (tester) async {
     await store.write(
       5,
       const WhopAttempt(
@@ -105,15 +103,9 @@ void main() {
         paymentId: 'pay_test',
       ),
     );
-    when(
-      () => repo.getWhopPaymentStatus(
-        checkoutId: 'ch_test',
-        paymentId: 'pay_test',
-      ),
-    ).thenAnswer((_) async => const Right(WhopPaymentResult(status: 'failed')));
     await open(tester);
-    expect(find.textContaining('Payment was not completed'), findsOneWidget);
-    expect(find.text('Check status'), findsNothing);
+    expect(find.textContaining('Confirming your payment'), findsOneWidget);
+    expect(find.textContaining('Payment was not completed'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -1,6 +1,6 @@
 # Commas to Whop payment migration plan
 
-Status: Planning and initial code inspection complete. Implementation has not started.
+Status: Whop sandbox flow implemented and committed as `3a1463d`; follow-up alignment with the confirmed backend contract is in progress.
 
 Scope: Migrate both the current booking review flow and the older shoot review payment entry point to shared Whop checkout logic.
 
@@ -99,12 +99,12 @@ Completion criteria: Delayed webhooks and interrupted checkout cannot cause fals
 
 | Task | Status |
 |---|---|
-| Connect current review flow to shared Whop payment logic | Not started |
-| Update older shoot review flow and verify booking submission prerequisite | Not started |
-| Replace checkout routes and arguments | Not started |
-| Change payment metadata to `whop` | Not started |
-| Remove Commas redirect classification and summary-based checkout polling | Not started |
-| Remove obsolete Commas models and methods after migrating references | Not started |
+| Connect current review flow to shared Whop payment logic | Complete |
+| Update older shoot review flow and verify booking submission prerequisite | Complete |
+| Replace checkout routes and arguments | Complete |
+| Change payment metadata to `whop` | Complete |
+| Remove Commas redirect classification and summary-based checkout polling | Complete |
+| Remove obsolete Commas models and methods after migrating references | Complete |
 
 Completion criteria: Both entry points use the same payment outcome rules. Booking summaries may still supply display data, but do not replace the required Whop status check.
 
@@ -112,14 +112,14 @@ Completion criteria: Both entry points use the same payment outcome rules. Booki
 
 | Task | Status |
 |---|---|
-| Test requests, response parsing, and missing required fields | Not started |
+| Test requests, response parsing, and missing required fields | Complete |
 | Test pending → confirmed and pending → explicit failure | Not started |
 | Test declines, invalid tokens, expired sessions, and authentication | Not started |
-| Test interrupted confirmation, duplicate taps, dismissal, and resume | Not started |
-| Verify redirects, WebView errors, and false confirmation never trigger success | Not started |
-| Test polling cancellation and non-overlapping requests | Not started |
-| Run relevant Flutter tests and static analysis | Not started |
-| Exercise sandbox checkout on Android and iOS | Not started |
+| Test interrupted confirmation, duplicate taps, dismissal, and resume | Complete in mocked tests; backend recovery remains unverified |
+| Verify redirects, WebView errors, and false confirmation never trigger success | Complete in mocked tests |
+| Test polling cancellation and non-overlapping requests | Complete |
+| Run relevant Flutter tests and static analysis | Partial; focused pass, full suite has unrelated failures |
+| Exercise sandbox checkout on Android and iOS | Pending real backend session; iOS fixture passes |
 | Validate production configuration before production rollout | Awaiting backend |
 
 Completion criteria: Relevant automated checks pass and documented sandbox scenarios pass on both mobile platforms.

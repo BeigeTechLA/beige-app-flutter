@@ -134,14 +134,34 @@ class WhopCheckoutNotifier extends ChangeNotifier {
       _set(WhopCheckoutPhase.authenticating);
       return;
     }
-    if (response?.isTerminalFailure == true) {
+    if (response?.paymentId != null) {
+      _set(WhopCheckoutPhase.pending);
+      checkStatus();
+      return;
+    }
+    if (response == null) {
       _set(
-        WhopCheckoutPhase.failed,
-        'Payment was not completed. Please contact support before trying again.',
+        WhopCheckoutPhase.pending,
+        'Payment status unavailable. We could not confirm the payment response. Please check status later; do not submit payment again.',
       );
       return;
     }
-    _set(WhopCheckoutPhase.pending);
+    if (response.requiresAction && response.clientSecret == null) {
+      _set(
+        WhopCheckoutPhase.pending,
+        'Payment processing. Additional authentication details are unavailable. Please check status later.',
+      );
+      return;
+    }
+    // A confirm response does not prove webhook confirmation. Poll only when
+    // it gives us the payment ID required by the current status endpoint.
+    if (response.paymentId == null) {
+      _set(
+        WhopCheckoutPhase.pending,
+        'Payment status unavailable. Please check status later; do not submit payment again.',
+      );
+      return;
+    }
     checkStatus();
   }
 
@@ -192,22 +212,8 @@ class WhopCheckoutNotifier extends ChangeNotifier {
           if (_disposed || !_active || generation != _generation) return false;
           return result.fold<bool>((_) => false, (status) {
             if (status.confirmed) return true;
-            if (status.isTerminalFailure) {
-              _stopPolling();
-              _set(
-                WhopCheckoutPhase.failed,
-                'Payment was not completed. Please contact support before trying again.',
-              );
-            } else if (status.requiresAction) {
-              _stopPolling();
-              clientSecret = status.clientSecret;
-              _set(
-                clientSecret == null || _authenticationAttempted
-                    ? WhopCheckoutPhase.pending
-                    : WhopCheckoutPhase.authenticating,
-                'Your bank needs additional authentication.',
-              );
-            }
+            // Current status contract only has confirmed true/false. False
+            // always means keep waiting; terminal outcomes are not exposed.
             return false;
           });
         } finally {

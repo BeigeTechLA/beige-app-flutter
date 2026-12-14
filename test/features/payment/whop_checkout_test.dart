@@ -229,25 +229,26 @@ void main() {
     ).called(1);
   });
 
-  testCheckout('explicit failed status stops polling', (tester) async {
-    addTearDown(() => controller.setActive(false));
+  testCheckout('false status remains pending and keeps polling', (
+    tester,
+  ) async {
     when(
       () => repo.getWhopPaymentStatus(
         checkoutId: 'ch_test',
         paymentId: 'pay_test',
       ),
-    ).thenAnswer((_) async => const Right(WhopPaymentResult(status: 'failed')));
+    ).thenAnswer((_) async => const Right(WhopPaymentResult(confirmed: false)));
     await controller.initialize();
     await controller.confirm('ctok_test');
     await tester.pump();
-    expect(controller.phase, WhopCheckoutPhase.failed);
-    await tester.pump(const Duration(seconds: 20));
+    expect(controller.phase, WhopCheckoutPhase.polling);
+    await tester.pump(const Duration(seconds: 3));
     verify(
       () => repo.getWhopPaymentStatus(
         checkoutId: 'ch_test',
         paymentId: 'pay_test',
       ),
-    ).called(1);
+    ).called(2);
   });
 
   testCheckout('authentication completion still requires backend status', (
