@@ -22,7 +22,7 @@ import '../features/shoot/presentation/screens/shoot_edit_review_screen.dart';
 import '../features/shoot/presentation/screens/shoot_summary_screen.dart';
 import '../features/shoot/presentation/screens/shoot_type_selection_screen.dart';
 import '../features/shoot/presentation/screens/shoot_update_success_screen.dart';
-import '../features/booking/presentation/screens/commas_checkout_screen.dart';
+import '../features/booking/presentation/screens/whop_checkout_screen.dart';
 import '../features/booking/presentation/screens/content_type_screen.dart';
 import '../features/booking/presentation/screens/content_type_v2_screen.dart';
 import '../features/booking/presentation/screens/shoot_type_v2_screen.dart';
@@ -737,14 +737,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       MaterialGoRoute(
-        path: '/commas-checkout/:bookingId',
-        name: RouteNames.commasCheckout,
+        path: '/whop-checkout/:bookingId',
+        name: RouteNames.whopCheckout,
         builder: (context, state) {
           final bookingId = int.parse(state.pathParameters['bookingId']!);
           final data = state.extra as Map<String, dynamic>? ?? {};
-          return CommasCheckoutScreen(
+          return WhopCheckoutScreen(
             bookingId: bookingId,
-            checkoutUrl: data['checkoutUrl'] as String? ?? '',
+            fullName: data['fullName'] as String? ?? '',
+            email: data['email'] as String? ?? '',
+            phone: data['phone'] as String? ?? '',
           );
         },
       ),

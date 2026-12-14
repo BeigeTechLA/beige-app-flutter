@@ -1,0 +1,333 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import '../../../../config/env.dart';
+import '../../../payment/presentation/providers/payment_providers.dart';
+import '../../../payment/presentation/providers/whop_checkout_notifier.dart';
+
+enum WhopCheckoutResult { confirmed, dismissed }
+
+class WhopCheckoutScreen extends ConsumerStatefulWidget {
+  const WhopCheckoutScreen({
+    super.key,
+    required this.bookingId,
+    required this.fullName,
+    required this.email,
+    required this.phone,
+  });
+  final int bookingId;
+  final String fullName;
+  final String email;
+  final String phone;
+
+  @override
+  ConsumerState<WhopCheckoutScreen> createState() => _WhopCheckoutScreenState();
+}
+
+class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
+    with WidgetsBindingObserver {
+  WhopCheckoutNotifier? _checkout;
+  WebViewController? _web;
+  Timer? _loadDeadline;
+  bool _loading = true;
+  bool _loadError = false;
+  bool _finished = false;
+  bool _authRunning = false;
+  bool _hostAvailable = false;
+  bool _foreground = true;
+  String? _initializationError;
+  late final String _bridgeKey = base64UrlEncode(
+    List<int>.generate(24, (_) => Random.secure().nextInt(256)),
+  );
+  late final String _returnUrl = Uri.parse(
+    Env.apiUrl,
+  ).resolve('/payment/whop/return').toString();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Never silently use sandbox payments for production bookings.
+    if (Env.current == Environment.prod) {
+      _initializationError =
+          'Checkout is not available yet. Please contact support.';
+      return;
+    }
+    try {
+      _checkout = WhopCheckoutNotifier(
+        bookingId: widget.bookingId,
+        repository: ref.read(paymentRepositoryProvider),
+        store: ref.read(whopAttemptStoreProvider),
+      )..addListener(_changed);
+      _checkout!.initialize();
+    } catch (_) {
+      _initializationError = 'Please sign in again before starting checkout.';
+    }
+  }
+
+  void _changed() {
+    if (!mounted || _finished) return;
+    final checkout = _checkout!;
+    if (checkout.phase == WhopCheckoutPhase.confirmed) {
+      _finished = true;
+      context.pop(WhopCheckoutResult.confirmed);
+      return;
+    }
+    if (checkout.phase == WhopCheckoutPhase.cardEntry && _web == null) {
+      _loadCard();
+    }
+    if (checkout.phase == WhopCheckoutPhase.authenticating && !_authRunning) {
+      if (_web == null || !_hostAvailable) {
+        // Recovered authentication requires the SDK host but never fresh card entry.
+        _loadCard();
+      } else if (!_loading && !_loadError) {
+        _authenticate();
+      }
+    }
+    setState(() {});
+  }
+
+  Future<void> _loadCard() async {
+    _loading = true;
+    _hostAvailable = false;
+    _loadError = false;
+    final controller = WebViewController();
+    _web = controller;
+    _loadDeadline?.cancel();
+    _loadDeadline = Timer(const Duration(seconds: 30), _showLoadError);
+    try {
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.addJavaScriptChannel(
+        'WhopBridge',
+        onMessageReceived: (event) {
+          if (!mounted || _finished || controller != _web) return;
+          try {
+            final message = jsonDecode(event.message);
+            if (message is! Map ||
+                message['bridgeKey'] != _bridgeKey ||
+                message['checkoutId'] !=
+                    _checkout!.checkout!.checkoutSessionId) {
+              return;
+            }
+            switch (message['type']) {
+              case 'ready':
+                _loadDeadline?.cancel();
+                setState(() {
+                  _loading = false;
+                  _loadError = false;
+                  _hostAvailable = true;
+                });
+                if (_checkout!.phase == WhopCheckoutPhase.authenticating) {
+                  _authenticate();
+                }
+              case 'token':
+                if (message['token'] is String) {
+                  _checkout!.confirm(message['token'] as String);
+                }
+              case 'loadError':
+                _showLoadError();
+              case 'authenticationFinished':
+                _authRunning = false;
+                _checkout!.authenticationFinished();
+            }
+          } catch (_) {
+            /* Ignore malformed or unrelated frame messages. */
+          }
+        },
+      );
+      // onPageFinished is needed: the remote SDK must load before initialization.
+      await controller.setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: _navigation,
+          onPageFinished: (url) async {
+            if (!mounted ||
+                controller != _web ||
+                (url != 'about:blank' && url != _returnUrl)) {
+              return;
+            }
+            final config = {
+              'accountId': _checkout!.checkout!.accountId,
+              'checkoutSessionId': _checkout!.checkout!.checkoutSessionId,
+              'bridgeKey': _bridgeKey,
+              'returnUrl': _returnUrl,
+              'resumeOnly': _checkout!.submitted,
+              'fullName': widget.fullName,
+              'email': widget.email,
+              'phone': widget.phone,
+            };
+            try {
+              await controller.runJavaScript(
+                'window.BeigeWhop.initialize(${jsonEncode(config)});',
+              );
+            } catch (_) {
+              _showLoadError();
+            }
+          },
+          onWebResourceError: (error) {
+            if (error.isForMainFrame == true) _showLoadError();
+          },
+        ),
+      );
+      if (!mounted) return;
+      final html = await DefaultAssetBundle.of(
+        context,
+      ).loadString('assets/payment/whop_checkout.html');
+      if (!mounted) return;
+      await controller.loadHtmlString(html, baseUrl: _returnUrl);
+    } catch (_) {
+      _showLoadError();
+    }
+    if (mounted) setState(() {});
+  }
+
+  NavigationDecision _navigation(NavigationRequest request) {
+    final uri = Uri.tryParse(request.url);
+    final callback = Uri.parse(_returnUrl);
+    if (uri != null &&
+        uri.scheme == callback.scheme &&
+        uri.host == callback.host &&
+        uri.path == callback.path &&
+        uri.hasQuery) {
+      _authRunning = false;
+      _checkout!.authenticationFinished();
+      return NavigationDecision.prevent;
+    }
+    if (!request.isMainFrame) {
+      return uri?.scheme == 'https' || request.url == 'about:blank'
+          ? NavigationDecision.navigate
+          : NavigationDecision.prevent;
+    }
+    if (_authRunning && uri?.scheme == 'https' && request.url != _returnUrl) {
+      _hostAvailable = false;
+      return NavigationDecision.navigate;
+    }
+    return request.url == 'about:blank' || request.url == _returnUrl
+        ? NavigationDecision.navigate
+        : NavigationDecision.prevent;
+  }
+
+  Future<void> _authenticate() async {
+    if (!_foreground ||
+        _authRunning ||
+        _checkout?.clientSecret == null ||
+        _web == null) {
+      return;
+    }
+    _authRunning = true;
+    try {
+      await _web!.runJavaScript(
+        'window.BeigeWhop.authenticate(${jsonEncode(_checkout!.clientSecret)});',
+      );
+    } catch (_) {
+      _authRunning = false;
+      _checkout?.authenticationFinished();
+    }
+  }
+
+  void _showLoadError() {
+    if (!mounted) return;
+    _loadDeadline?.cancel();
+    setState(() {
+      _loading = false;
+      _loadError = true;
+    });
+    if (_checkout?.submitted == true) _checkout!.authenticationFinished();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _checkout?.setActive(_foreground);
+    if (_foreground && _checkout != null) _changed();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _loadDeadline?.cancel();
+    _checkout?.removeListener(_changed);
+    _checkout?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final phase = _checkout?.phase;
+    final showCard =
+        phase == WhopCheckoutPhase.cardEntry ||
+        phase == WhopCheckoutPhase.authenticating;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Checkout')),
+      body: SafeArea(
+        child: _initializationError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(_initializationError!),
+                ),
+              )
+            : Stack(
+                children: [
+                  if (_web != null)
+                    Positioned.fill(
+                      child: Offstage(
+                        offstage: !showCard || _loadError,
+                        child: WebViewWidget(controller: _web!),
+                      ),
+                    ),
+                  if (showCard && !_loadError && _loading)
+                    const Center(child: CircularProgressIndicator()),
+                  if (!showCard || _loadError)
+                    Center(
+                      child: SingleChildScrollView(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (phase == WhopCheckoutPhase.loading ||
+                                  phase == WhopCheckoutPhase.confirming ||
+                                  phase == WhopCheckoutPhase.polling)
+                                const CircularProgressIndicator(),
+                              const SizedBox(height: 24),
+                              Text(
+                                _loadError && !_checkout!.submitted
+                                    ? 'Unable to load secure checkout. Check your connection and try again.'
+                                    : _checkout?.message ??
+                                          (phase == WhopCheckoutPhase.confirming
+                                              ? 'Submitting your payment…'
+                                              : 'Preparing secure checkout…'),
+                                textAlign: TextAlign.center,
+                              ),
+                              if (_loadError && !_checkout!.submitted)
+                                TextButton(
+                                  onPressed: _loadCard,
+                                  child: const Text('Reload checkout'),
+                                ),
+                              if (phase == WhopCheckoutPhase.pending &&
+                                  _checkout!.canCheckStatus)
+                                TextButton(
+                                  onPressed: _checkout!.checkStatus,
+                                  child: const Text('Check status'),
+                                ),
+                              if (phase == WhopCheckoutPhase.pending &&
+                                  _checkout!.clientSecret != null)
+                                TextButton(
+                                  onPressed: _checkout!.retryAuthentication,
+                                  child: const Text('Complete authentication'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+}

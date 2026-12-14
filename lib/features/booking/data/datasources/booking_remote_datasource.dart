@@ -236,7 +236,7 @@ class BookingRemoteDataSource {
     return response.data as Map<String, dynamic>;
   }
 
-  /// POST bookings/{bookingId}/paymentsheet — open Stripe/Commas payment.
+  /// POST bookings/{bookingId}/paymentsheet — open Whop payment.
   Future<Map<String, dynamic>> openPaymentSheet({
     required int bookingId,
     required Map<String, dynamic> data,

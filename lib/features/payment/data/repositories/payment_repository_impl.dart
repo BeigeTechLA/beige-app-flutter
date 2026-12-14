@@ -2,7 +2,8 @@ import 'package:dartz/dartz.dart';
 
 import '../../../../core/network/exceptions/app_exception.dart';
 import '../../../../core/network/exceptions/exception_handler.dart';
-import '../../domain/entities/commas_checkout.dart';
+import '../../domain/entities/whop_checkout.dart';
+import '../../domain/entities/whop_payment_result.dart';
 import '../../domain/repositories/payment_repository.dart';
 import '../datasources/payment_remote_datasource.dart';
 
@@ -34,18 +35,45 @@ class PaymentRepositoryImpl implements PaymentRepository {
   }
 
   @override
-  Future<Either<AppException, CommasCheckout>> createCommasCheckout({
+  Future<Either<AppException, WhopCheckout>> createWhopCheckout({
     required int bookingId,
   }) {
     return ExceptionHandler.guardAsync(() async {
       final response = await _remoteDataSource.createPaymentSheet(
         bookingId: bookingId,
-        data: {'payment_method': 'commas'},
+        data: {'payment_method': 'whop'},
       );
       _assertNoError(response);
-      return CommasCheckout.fromJson(response);
+      return WhopCheckout.fromJson(response);
     });
   }
+
+  @override
+  Future<Either<AppException, WhopPaymentResult>> confirmWhopPayment({
+    required String checkoutId,
+    required String confirmationToken,
+  }) => ExceptionHandler.guardAsync(() async {
+    final response = await _remoteDataSource.confirmWhopPayment(
+      checkoutId: checkoutId,
+      confirmationToken: confirmationToken,
+    );
+    // Even a rejected confirmation can contain a payment ID. Preserve it for
+    // status verification instead of interpreting HTTP acceptance as success.
+    return WhopPaymentResult.fromJson(response);
+  });
+
+  @override
+  Future<Either<AppException, WhopPaymentResult>> getWhopPaymentStatus({
+    required String checkoutId,
+    required String paymentId,
+  }) => ExceptionHandler.guardAsync(() async {
+    final response = await _remoteDataSource.getWhopPaymentStatus(
+      checkoutId: checkoutId,
+      paymentId: paymentId,
+    );
+    _assertNoError(response);
+    return WhopPaymentResult.fromJson(response);
+  });
 
   @override
   Future<Either<AppException, Map<String, dynamic>>> updatePaymentInfo({

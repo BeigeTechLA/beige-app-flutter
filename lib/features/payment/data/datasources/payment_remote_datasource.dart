@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/dio_client.dart';
 
@@ -20,7 +22,38 @@ class PaymentRemoteDataSource {
   }) async {
     final response = await _dioClient.dio.post(
       '${ApiEndpoints.bookings}/$bookingId/paymentsheet',
-      data: data ?? {'payment_method': 'commas'},
+      data: data ?? {'payment_method': 'whop'},
+      options: Options(extra: {'skipRetry': true}),
+    );
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> confirmWhopPayment({
+    required String checkoutId,
+    required String confirmationToken,
+  }) async {
+    final response = await _dioClient.dio.post(
+      ApiEndpoints.whopConfirm(checkoutId),
+      data: {'confirmation_token': confirmationToken},
+      options: Options(
+        extra: {'skipRetry': true},
+        // Preserve structured decline/authentication data on client errors.
+        validateStatus: (status) =>
+            status != null && status >= 200 && status < 500,
+      ),
+    );
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getWhopPaymentStatus({
+    required String checkoutId,
+    required String paymentId,
+  }) async {
+    final response = await _dioClient.dio.get(
+      ApiEndpoints.whopStatus(checkoutId),
+      queryParameters: {'payment_id': paymentId},
+      // The checkout poller owns retries and its deadline.
+      options: Options(extra: {'skipRetry': true}),
     );
     return response.data as Map<String, dynamic>;
   }

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Secure checkout</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #fff; color: #171717; font: 16px system-ui, sans-serif; }
+    h1 { font-size: 22px; margin: 0 0 24px; }
+    section { margin-bottom: 20px; }
+    button { width: 100%; min-height: 48px; border: 0; border-radius: 8px; background: #171717; color: #fff; font: inherit; }
+    button:disabled { opacity: .5; }
+    #error { color: #b42318; min-height: 24px; }
+  </style>
+  <script src="https://cdn.whop.com/elements/amber/elements.js" data-whop-elements></script>
+</head>
+<body>
+  <h1>Secure card payment</h1>
+  <section id="email" aria-label="Email"></section>
+  <section id="card" aria-label="Card details"></section>
+  <section id="address" aria-label="Billing address"></section>
+  <section id="branding"></section>
+  <p id="error" role="alert"></p>
+  <button id="pay" disabled>Pay securely</button>
+  <script>
+    (() => {
+      'use strict';
+      let config, whop, payments, complete = false, busy = false, submitted = false;
+      const button = document.getElementById('pay');
+      const error = document.getElementById('error');
+      const emit = (type, fields = {}) => window.WhopBridge.postMessage(JSON.stringify({
+        type, ...fields, bridgeKey: config.bridgeKey, checkoutId: config.checkoutSessionId
+      }));
+      const update = () => { button.disabled = !complete || busy || submitted; };
+      window.BeigeWhop = {
+        initialize(input) {
+          if (config) return;
+          config = input;
+          try {
+            whop = window.WhopElements({ environment: 'sandbox', disableWhopPixel: true });
+            if (config.resumeOnly) { submitted = true; button.hidden = true; emit('ready'); return; }
+            // Public Payments API supports account-only token collection. The
+            // checkout session is bound by our backend /:checkoutId/confirm;
+            // it is not an undocumented Payments SDK option.
+            payments = whop.payments.create({ accountId: config.accountId, returnUrl: config.returnUrl });
+            payments.create('branding').mount('#branding');
+            payments.create('email').mount('#email');
+            payments.create('address', { mode: 'billing', defaultValues: { name: config.fullName } }).mount('#address');
+            payments.create('card', {
+              onReady: () => emit('ready'),
+              onChange: event => { complete = event.complete === true; update(); },
+              onError: () => emit('loadError')
+            }).mount('#card');
+          } catch (_) { emit('loadError'); }
+        },
+        async authenticate(clientSecret) {
+          try {
+            await whop.payments.handleNextAction({ clientSecret, returnUrl: config.returnUrl });
+          } catch (_) {
+            // Cancellation or a blocked redirect does not prove payment failure.
+          }
+          emit('authenticationFinished');
+        }
+      };
+      button.addEventListener('click', async () => {
+        if (busy || submitted || !complete || !payments) return;
+        busy = true; error.textContent = ''; update();
+        try {
+          const result = await payments.createConfirmationToken({ billingDetails: { email: config.email, name: config.fullName, phone: config.phone } });
+          if (!result || !/^ctok_[A-Za-z0-9_-]+$/.test(result.confirmationToken)) throw new Error('Invalid token');
+          submitted = true;
+          emit('token', { token: result.confirmationToken });
+        } catch (_) {
+          error.textContent = 'Please check your card and billing details, then try again.';
+          emit('validationError');
+        } finally { busy = false; update(); }
+      });
+    })();
+  </script>
+</body>
+</html>

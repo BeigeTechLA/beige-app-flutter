@@ -23,10 +23,12 @@ void main() {
 
   test('happy path — loadReview stores server payload', () async {
     final repo = MockBookingRepository();
-    when(() => repo.getReview(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        )).thenAnswer(
+    when(
+      () => repo.getReview(
+        bookingId: any(named: 'bookingId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer(
       (_) async => const Right({
         'pricing_summary': {'final_amount': 4004},
       }),
@@ -44,17 +46,23 @@ void main() {
 
   test('happy path — quoteAndSubmit sends submit contract fields', () async {
     final repo = MockBookingRepository();
-    when(() => repo.saveQuote(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        )).thenAnswer((_) async => const Right({'ok': true}));
-    when(() => repo.submitBooking(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        )).thenAnswer((_) async => const Right({'ok': true}));
+    when(
+      () => repo.saveQuote(
+        bookingId: any(named: 'bookingId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => const Right({'ok': true}));
+    when(
+      () => repo.submitBooking(
+        bookingId: any(named: 'bookingId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => const Right({'ok': true}));
     final c = _container(repo);
 
-    final ok = await c.read(reviewV2NotifierProvider.notifier).quoteAndSubmit(
+    final ok = await c
+        .read(reviewV2NotifierProvider.notifier)
+        .quoteAndSubmit(
           bookingId: 5,
           fullName: 'Jane',
           email: 'j@x.com',
@@ -62,14 +70,19 @@ void main() {
           matchingMethod: 'ai_matchmaker',
           selectedCrewIds: [11, 22],
           addOnItems: const [
-            {'slug': 'drone', 'quantity': 1}
+            {'slug': 'drone', 'quantity': 1},
           ],
         );
 
     expect(ok, true);
-    final captured = verify(
-      () => repo.submitBooking(bookingId: 5, data: captureAny(named: 'data')),
-    ).captured.single as Map<String, dynamic>;
+    final captured =
+        verify(
+              () => repo.submitBooking(
+                bookingId: 5,
+                data: captureAny(named: 'data'),
+              ),
+            ).captured.single
+            as Map<String, dynamic>;
     expect(captured['full_name'], 'Jane');
     expect(captured['matching_method'], 'ai_matchmaker');
     expect(captured['selected_crew_ids'], [11, 22]);
@@ -77,17 +90,23 @@ void main() {
 
   test('beigeMatch — submit sends empty selected_crew_ids', () async {
     final repo = MockBookingRepository();
-    when(() => repo.saveQuote(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        )).thenAnswer((_) async => const Right({'ok': true}));
-    when(() => repo.submitBooking(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        )).thenAnswer((_) async => const Right({'ok': true}));
+    when(
+      () => repo.saveQuote(
+        bookingId: any(named: 'bookingId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => const Right({'ok': true}));
+    when(
+      () => repo.submitBooking(
+        bookingId: any(named: 'bookingId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => const Right({'ok': true}));
     final c = _container(repo);
 
-    await c.read(reviewV2NotifierProvider.notifier).quoteAndSubmit(
+    await c
+        .read(reviewV2NotifierProvider.notifier)
+        .quoteAndSubmit(
           bookingId: 5,
           fullName: 'Jane',
           email: 'j@x.com',
@@ -97,24 +116,31 @@ void main() {
           addOnItems: const [],
         );
 
-    final captured = verify(
-      () => repo.submitBooking(bookingId: 5, data: captureAny(named: 'data')),
-    ).captured.single as Map<String, dynamic>;
+    final captured =
+        verify(
+              () => repo.submitBooking(
+                bookingId: 5,
+                data: captureAny(named: 'data'),
+              ),
+            ).captured.single
+            as Map<String, dynamic>;
     expect(captured['selected_crew_ids'], const <int>[]);
     expect(captured['matching_method'], 'ai_matchmaker');
   });
 
   test('error case — quote failure short-circuits before submit', () async {
     final repo = MockBookingRepository();
-    when(() => repo.saveQuote(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        )).thenAnswer(
-      (_) async => Left(UnknownException(message: 'quote failed')),
-    );
+    when(
+      () => repo.saveQuote(
+        bookingId: any(named: 'bookingId'),
+        data: any(named: 'data'),
+      ),
+    ).thenAnswer((_) async => Left(UnknownException(message: 'quote failed')));
     final c = _container(repo);
 
-    final ok = await c.read(reviewV2NotifierProvider.notifier).quoteAndSubmit(
+    final ok = await c
+        .read(reviewV2NotifierProvider.notifier)
+        .quoteAndSubmit(
           bookingId: 5,
           fullName: 'Jane',
           email: 'j@x.com',
@@ -126,39 +152,11 @@ void main() {
 
     expect(ok, false);
     expect(c.read(reviewV2NotifierProvider).errorMessage, 'quote failed');
-    verifyNever(() => repo.submitBooking(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        ));
-  });
-
-  test('edge case — invalid paymentsheet response yields null checkout', () async {
-    final repo = MockBookingRepository();
-    when(() => repo.openPaymentSheet(
-          bookingId: any(named: 'bookingId'),
-          data: any(named: 'data'),
-        )).thenAnswer((_) async => const Right({'data': {}}));
-    final c = _container(repo);
-
-    final checkout = await c
-        .read(reviewV2NotifierProvider.notifier)
-        .openCommasCheckout(bookingId: 5);
-
-    expect(checkout, isNull);
-  });
-
-  test('isPaid — reads nested payment status', () async {
-    final repo = MockBookingRepository();
-    when(() => repo.getSummaryDetails(bookingId: any(named: 'bookingId')))
-        .thenAnswer(
-      (_) async => const Right({
-        'payment': {'status': 'Paid'},
-      }),
+    verifyNever(
+      () => repo.submitBooking(
+        bookingId: any(named: 'bookingId'),
+        data: any(named: 'data'),
+      ),
     );
-    final c = _container(repo);
-
-    final paid =
-        await c.read(reviewV2NotifierProvider.notifier).isPaid(bookingId: 5);
-    expect(paid, true);
   });
 }

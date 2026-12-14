@@ -16,15 +16,15 @@ import '../../domain/entities/booking_flow_enums.dart';
 import '../../domain/entities/booking_wizard_step.dart';
 import '../providers/review_v2_notifier.dart';
 import '../widgets/create_project_app_bar.dart';
-import 'commas_checkout_screen.dart';
+import 'whop_checkout_screen.dart';
+import '../../../payment/presentation/providers/payment_providers.dart';
+import '../../../../config/env.dart';
 
 /// Screen 10 of the Book-a-Shoot v2 flow — Review & Confirm + Pay.
 ///
 /// Renders the server-calculated review payload (pricing is never computed in
 /// the app), collects contact info, then runs the pay chain:
-/// `/quote` → `/submit` → `/paymentsheet` (Commas) → Commas WebView → verify
-/// `/summary-details` → Success. The webhook is the trusted source; a backend
-/// verification poll runs after the WebView closes before showing success.
+/// `/quote` → `/submit` → Whop checkout → confirmed status → Success.
 class ReviewConfirmV2Screen extends ConsumerStatefulWidget {
   const ReviewConfirmV2Screen({
     super.key,
@@ -114,74 +114,56 @@ class _ReviewConfirmV2ScreenState extends ConsumerState<ReviewConfirmV2Screen> {
     setState(() => _processing = true);
     final notifier = ref.read(reviewV2NotifierProvider.notifier);
     try {
-      // 1. Quote + submit (contact + selected crew + matching method).
-      final submitted = await notifier.quoteAndSubmit(
-        bookingId: widget.bookingId,
-        fullName: name,
-        email: email,
-        phone: phone,
-        matchingMethod: widget.matchingMethod.apiValue,
-        selectedCrewIds: widget.selectedCrewIds,
-        addOnItems: widget.addOnItems,
-      );
-      if (!mounted) return;
-      if (!submitted) {
-        _showError('Failed to submit booking');
+      if (Env.current == Environment.prod) {
+        TopMessage.show(
+          context,
+          'Checkout is not available yet. Please contact support.',
+        );
         return;
       }
-
-      // 2. Open Commas checkout session.
-      final checkout = await notifier.openCommasCheckout(
-        bookingId: widget.bookingId,
-      );
-      if (!mounted) return;
-      if (checkout == null) {
-        _showError('Failed to start checkout');
-        return;
-      }
-
-      // 3. Open embedded checkout WebView, await the redirect outcome.
-      final result = await context.pushNamed<CommasCheckoutResult>(
-        RouteNames.commasCheckout,
-        pathParameters: {'bookingId': widget.bookingId.toString()},
-        extra: {'checkoutUrl': checkout.embeddedUrl},
-      );
-      if (!mounted) return;
-      if (result == CommasCheckoutResult.failed) {
-        context.goNamed(RouteNames.paymentFailed);
-        return;
-      }
-      if (result != CommasCheckoutResult.success) {
-        notifier.resetPaying();
-        return;
-      }
-
-      // 4. Verify against backend (webhook is trusted); retry while pending.
-      var paid = false;
-      for (var attempt = 0; attempt < 5; attempt++) {
-        paid = await notifier.isPaid(bookingId: widget.bookingId);
-        if (paid) break;
-        if (attempt == 0 && mounted) {
-          TopMessage.show(context, 'Payment confirmation in progress…');
-        }
-        await Future.delayed(const Duration(seconds: 3));
+      final existing = ref
+          .read(whopAttemptStoreProvider)
+          .read(widget.bookingId);
+      // Resume an existing attempt without submitting the booking or charging again.
+      if (existing == null) {
+        final submitted = await notifier.quoteAndSubmit(
+          bookingId: widget.bookingId,
+          fullName: name,
+          email: email,
+          phone: phone,
+          matchingMethod: widget.matchingMethod.apiValue,
+          selectedCrewIds: widget.selectedCrewIds,
+          addOnItems: widget.addOnItems,
+        );
         if (!mounted) return;
+        if (!submitted) {
+          _showError('Failed to submit booking');
+          return;
+        }
       }
-
       if (!mounted) return;
-      if (paid) {
+      final result = await context.pushNamed<WhopCheckoutResult>(
+        RouteNames.whopCheckout,
+        pathParameters: {'bookingId': widget.bookingId.toString()},
+        extra: {'fullName': name, 'email': email, 'phone': phone},
+      );
+      if (!mounted) return;
+      if (result == WhopCheckoutResult.confirmed) {
         context.goNamed(
           RouteNames.paymentSuccess,
           pathParameters: {'bookingId': widget.bookingId.toString()},
-          extra: {'fullName': name, 'phone': phone, 'paymentMethod': 'commas'},
+          extra: {'fullName': name, 'phone': phone, 'paymentMethod': 'whop'},
         );
-      } else {
+      }
+    } catch (_) {
+      if (mounted) {
         TopMessage.show(
           context,
-          'Still confirming your payment. Check My Shoots shortly.',
+          'Unable to open checkout. Please contact support if you already submitted payment.',
         );
       }
     } finally {
+      if (mounted) notifier.resetPaying();
       if (mounted) setState(() => _processing = false);
     }
   }

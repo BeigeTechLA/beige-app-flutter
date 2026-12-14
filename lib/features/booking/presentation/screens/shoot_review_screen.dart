@@ -1,9 +1,11 @@
 import 'package:beige/shared/widgets/top_message.dart';
 import 'package:flutter/material.dart';
+import '../../../../config/env.dart';
+import '../../../payment/presentation/providers/payment_providers.dart';
+import '../providers/booking_providers.dart';
 import '../../../../app/assets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -11,7 +13,7 @@ import 'package:intl/intl.dart';
 import 'package:beige/app/route_names.dart';
 import 'package:beige/shared/widgets/app_text_field.dart';
 import 'package:beige/features/booking/presentation/providers/booking_review_notifier.dart';
-import 'package:beige/features/booking/presentation/screens/commas_checkout_screen.dart';
+import 'package:beige/features/booking/presentation/screens/whop_checkout_screen.dart';
 import 'package:beige/features/profile/presentation/providers/profile_notifier.dart';
 import 'package:beige/core/utils/shared_service.dart';
 import 'package:beige/core/network/api_endpoints.dart';
@@ -42,10 +44,8 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
 
   int currentStep = 2;
   bool payFullAdvance = true;
-  int selectedIndex = 0;
   bool isProcessing = false;
   bool _isPopping = false;
-  bool _isNavigatingToPaymentMethod = false;
 
   @override
   void initState() {
@@ -67,10 +67,14 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
     if (nameController.text.isEmpty && name != null && name.trim().isNotEmpty) {
       nameController.text = name.trim();
     }
-    if (emailController.text.isEmpty && email != null && email.trim().isNotEmpty) {
+    if (emailController.text.isEmpty &&
+        email != null &&
+        email.trim().isNotEmpty) {
       emailController.text = email.trim();
     }
-    if (phoneController.text.isEmpty && phone != null && phone.trim().isNotEmpty) {
+    if (phoneController.text.isEmpty &&
+        phone != null &&
+        phone.trim().isNotEmpty) {
       final digits = phone.replaceAll(RegExp(r'\D'), '');
       final tenDigits = digits.length >= 10
           ? digits.substring(digits.length - 10)
@@ -88,19 +92,6 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
     context.pop();
     Future.delayed(const Duration(milliseconds: 600), () {
       if (mounted) _isPopping = false;
-    });
-  }
-
-  void _goToPaymentMethod() {
-    if (_isNavigatingToPaymentMethod) return;
-    _isNavigatingToPaymentMethod = true;
-    TopMessage.show(context, 'Please add a card first');
-    context.pushNamed(
-      RouteNames.paymentMethod,
-      extra: {'bookingId': widget.bookingId},
-    );
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (mounted) _isNavigatingToPaymentMethod = false;
     });
   }
 
@@ -149,236 +140,105 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
         .toDouble();
   }
 
-  // Retained for reference — Commas checkout (_openCommasCheckout) is active.
-  // ignore: unused_element
-  Future<void> _openStripeSheet() async {
+  Future<void> _openWhopCheckout() async {
     if (isProcessing) return;
-
-    if (nameController.text.trim().isEmpty ||
-        emailController.text.trim().isEmpty ||
-        phoneController.text.trim().isEmpty) {
-      TopMessage.show(context, "Please fill required fields");
+    final name = nameController.text.trim();
+    final email = emailController.text.trim();
+    final phone = phoneController.text.trim();
+    if (name.isEmpty || email.isEmpty || phone.isEmpty) {
+      TopMessage.show(context, 'Please fill required fields');
       return;
     }
-
     setState(() => isProcessing = true);
-
     final notifier = ref.read(
       bookingReviewNotifierProvider(widget.bookingId).notifier,
     );
-
     try {
-      // 1. Save contact info
-      final isSaved = await notifier.savePaymentInfo(
-        bookingId: widget.bookingId,
-        data: {
-          "payment_method": getPaymentMethod(),
-          "full_name": nameController.text.trim(),
-          "email": emailController.text.trim(),
-          "phone": phoneController.text.trim(),
-        },
-      );
-
-      if (!isSaved) {
-        if (mounted) {
-          TopMessage.show(context, "Failed to save details");
-        }
-        return;
-      }
-
-      // 2. Create payment sheet
-      final paymentSheet = await notifier.createPaymentSheet(
-        bookingId: widget.bookingId,
-      );
-
-      if (paymentSheet == null) {
-        if (mounted) {
-          TopMessage.show(context, "Failed to create payment sheet");
-        }
-        return;
-      }
-
-      final clientSecret = paymentSheet['payment_intent_client_secret'];
-
-      if (clientSecret == null || (clientSecret as String).isEmpty) {
-        throw "Client secret missing";
-      }
-
-      // 3. Init Stripe
-      await Stripe.instance.initPaymentSheet(
-        paymentSheetParameters: SetupPaymentSheetParameters(
-          paymentIntentClientSecret: clientSecret,
-          customerId: paymentSheet['customer_id'],
-          customerEphemeralKeySecret: paymentSheet['ephemeral_key_secret'],
-          merchantDisplayName: "BEIGE",
-        ),
-      );
-
-      // 4. Present Stripe
-      await Stripe.instance.presentPaymentSheet();
-
-      /*  // 5. Confirm with backend
-      final paymentIntentId = clientSecret.split('_secret').first;
-
-      final confirmed = await notifier.confirmPayment(
-        bookingId: widget.bookingId,
-        paymentIntentId: paymentIntentId,
-      );
-
-      if (!confirmed) {
-        if (mounted) {
-          TopMessage.show(context, "Payment confirmation failed");
-        }
-        return;
-      }*/
-
-      // 6. Navigate to success
-      if (mounted) {
-        context.goNamed(
-          RouteNames.paymentSuccess,
-          pathParameters: {'bookingId': widget.bookingId.toString()},
-          extra: {
-            'fullName': nameController.text.trim(),
-            'phone': phoneController.text.trim(),
-            'paymentMethod': getPaymentMethod(),
-          },
+      if (Env.current == Environment.prod) {
+        TopMessage.show(
+          context,
+          'Checkout is not available yet. Please contact support.',
         );
-      }
-    } on StripeException catch (e) {
-      if (e.error.code == FailureCode.Canceled) return;
-
-      if (mounted) {
-        TopMessage.show(context, e.error.localizedMessage ?? "Payment failed");
-      }
-    } catch (e) {
-      if (mounted) {
-        TopMessage.show(context, e.toString());
-      }
-    } finally {
-      if (mounted) setState(() => isProcessing = false);
-    }
-  }
-
-  /// Commas (Fanbasis) embedded checkout flow — opens hosted checkout in a
-  /// WebView, then re-verifies against the backend before showing success.
-  Future<void> _openCommasCheckout() async {
-    if (isProcessing) return;
-
-    if (nameController.text.trim().isEmpty ||
-        emailController.text.trim().isEmpty ||
-        phoneController.text.trim().isEmpty) {
-      TopMessage.show(context, "Please fill required fields");
-      return;
-    }
-
-    setState(() => isProcessing = true);
-
-    final notifier = ref.read(
-      bookingReviewNotifierProvider(widget.bookingId).notifier,
-    );
-
-    try {
-      // 1. Save contact info
-      final isSaved = await notifier.savePaymentInfo(
-        bookingId: widget.bookingId,
-        data: {
-          "payment_method": "commas",
-          "full_name": nameController.text.trim(),
-          "email": emailController.text.trim(),
-          "phone": phoneController.text.trim(),
-        },
-      );
-
-      if (!isSaved) {
-        final err = ref.read(bookingReviewNotifierProvider(widget.bookingId)).errorMessage;
-        if (mounted) TopMessage.show(context, err ?? "Failed to save details");
         return;
       }
-
-      // 2. Create Commas checkout session (backend builds it server-side)
-      final checkout = await notifier.createCommasCheckout(
-        bookingId: widget.bookingId,
-      );
-
-      if (checkout == null) {
-        final err = ref.read(bookingReviewNotifierProvider(widget.bookingId)).errorMessage;
-        if (mounted) TopMessage.show(context, err ?? "Failed to start checkout");
-        return;
-      }
-
-      if (!checkout.isValid) {
-        if (mounted) {
-          TopMessage.show(
-            context,
-            "Incomplete checkout session details received from server",
-          );
-        }
-        return;
-      }
-
-      // 3. Open embedded checkout in WebView, await redirect outcome
-      if (!mounted) return;
-      final result = await context.pushNamed<CommasCheckoutResult>(
-        RouteNames.commasCheckout,
-        pathParameters: {'bookingId': widget.bookingId.toString()},
-        extra: {'checkoutUrl': checkout.embeddedUrl},
-      );
-
-      // Commas failure callback — show the payment failure page.
-      if (result == CommasCheckoutResult.failed) {
-        if (mounted) context.goNamed(RouteNames.paymentFailed);
-        return;
-      }
-      // User dismissed the WebView without completing.
-      if (result != CommasCheckoutResult.success) return;
-
-      // 4. Verify against backend — webhook (`payment.succeeded`) is the
-      // trusted source. Poll summary-details; retry a few times while pending
-      // to let the webhook land.
-      const maxAttempts = 5;
-      const retryDelay = Duration(seconds: 3);
-      CommasPaymentStatus status = CommasPaymentStatus.pending;
-
-      for (var attempt = 0; attempt < maxAttempts; attempt++) {
-        status = await notifier.checkCommasPaymentStatus(
+      final existing = ref
+          .read(whopAttemptStoreProvider)
+          .read(widget.bookingId);
+      if (existing == null) {
+        final saved = await notifier.savePaymentInfo(
           bookingId: widget.bookingId,
+          data: {
+            'payment_method': 'whop',
+            'full_name': name,
+            'email': email,
+            'phone': phone,
+          },
         );
-        if (status != CommasPaymentStatus.pending) break;
-        if (attempt == 0 && mounted) {
-          TopMessage.show(context, "Payment confirmation in progress…");
-        }
-        await Future.delayed(retryDelay);
         if (!mounted) return;
-      }
-
-      if (status == CommasPaymentStatus.failed) {
-        if (mounted) context.goNamed(RouteNames.paymentFailed);
-        return;
-      }
-      if (status == CommasPaymentStatus.pending) {
-        if (mounted) {
+        if (!saved) {
+          TopMessage.show(context, 'Failed to save contact details');
+          return;
+        }
+        // Read persisted holds rather than losing the older flow's selection.
+        final repository = ref.read(bookingRepositoryProvider);
+        final holds = await repository.getHolds(bookingId: widget.bookingId);
+        if (!mounted) return;
+        final selection = holds.fold((_) => null, (data) => data);
+        if (selection == null || selection['creatives'] is! List) {
           TopMessage.show(
             context,
-            "Still confirming your payment. Check My Shoots shortly.",
+            'Unable to verify your creative partner selection',
           );
+          return;
         }
-        return;
+        final selectedIds = (selection['creatives'] as List)
+            .map((item) {
+              if (item is! Map) throw const FormatException('Invalid hold');
+              final id = int.tryParse(item['creative_user_id'].toString());
+              if (id == null || id <= 0)
+                throw const FormatException('Invalid creative ID');
+              return id;
+            })
+            .toSet()
+            .toList();
+        final submitted = await repository.submitBooking(
+          bookingId: widget.bookingId,
+          data: {
+            'full_name': name,
+            'email': email,
+            'phone': phone,
+            'matching_method': 'ai_matchmaker',
+            'selected_crew_ids': selectedIds,
+          },
+        );
+        if (!mounted) return;
+        if (submitted.isLeft()) {
+          TopMessage.show(context, 'Unable to submit booking');
+          return;
+        }
       }
-
-      // 5. Paid — navigate to success
-      if (mounted) {
+      if (!mounted) return;
+      final result = await context.pushNamed<WhopCheckoutResult>(
+        RouteNames.whopCheckout,
+        pathParameters: {'bookingId': widget.bookingId.toString()},
+        extra: {'fullName': name, 'email': email, 'phone': phone},
+      );
+      if (!mounted) return;
+      if (result == WhopCheckoutResult.confirmed) {
+        notifier.onWhopPaymentConfirmed(widget.bookingId);
         context.goNamed(
           RouteNames.paymentSuccess,
           pathParameters: {'bookingId': widget.bookingId.toString()},
-          extra: {
-            'fullName': nameController.text.trim(),
-            'phone': phoneController.text.trim(),
-            'paymentMethod': getPaymentMethod(),
-          },
+          extra: {'fullName': name, 'phone': phone, 'paymentMethod': 'whop'},
         );
       }
-    } catch (e) {
-      if (mounted) TopMessage.show(context, e.toString());
+    } catch (_) {
+      if (mounted) {
+        TopMessage.show(
+          context,
+          'Unable to open checkout. Please contact support if you already submitted payment.',
+        );
+      }
     } finally {
       if (mounted) setState(() => isProcessing = false);
     }
@@ -429,10 +289,6 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
     }
   }
 
-  String getPaymentMethod() {
-    return "commas";
-  }
-
   @override
   Widget build(BuildContext context) {
     final reviewState = ref.watch(
@@ -479,15 +335,10 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
 
     final pricing = reviewState.pricing;
     final crewSummary = reviewState.crewSummary;
-    final hasSavedCard = reviewState.hasSavedCard;
 
     final creativeName = booking?['shoot_type_name'] ?? "No Name";
     final creativeImage = booking?['shoot_type_image_url'] ?? "";
     final creativeRole = getContentTypeTitle(booking?['content_type']);
-
-    if (!hasSavedCard && selectedIndex != 0) {
-      selectedIndex = 0;
-    }
 
     return AppScaffold(
       hasAppBar: true,
@@ -1219,7 +1070,7 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
                 child: SizedBox(
                   height: 55,
                   child: ElevatedButton(
-                    onPressed: isLoading ? null : _openCommasCheckout,
+                    onPressed: isLoading ? null : _openWhopCheckout,
 
                     style: ElevatedButton.styleFrom(
                       backgroundColor: isProcessing
@@ -1273,76 +1124,6 @@ class _ShootReviewScreenState extends ConsumerState<ShootReviewScreen> {
         ),
         const SizedBox(height: 8),
       ],
-    );
-  }
-
-  Widget paymentRadioTile({
-    required String title,
-    required int value,
-    bool isDisabled = false,
-  }) {
-    final bool isSelected = selectedIndex == value;
-
-    return InkWell(
-      borderRadius: AppRadii.xlAll,
-      onTap: isDisabled
-          ? () {
-              if (_isNavigatingToPaymentMethod) return;
-              _goToPaymentMethod();
-            }
-          : () {
-              setState(() {
-                selectedIndex = value;
-              });
-            },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: isDisabled ? AppColors.greyShade800 : AppColors.surfaceVariant,
-          borderRadius: AppRadii.xlAll,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: isDisabled ? AppColors.neutralGrey : AppColors.white,
-                ),
-              ),
-            ),
-
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: isSelected && !isDisabled
-                    ? const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [AppColors.primary, AppColors.primaryDark],
-                      )
-                    : null,
-                border: Border.all(color: AppColors.white70, width: 1),
-              ),
-              child: isSelected && !isDisabled
-                  ? Center(
-                      child: Container(
-                        width: 10,
-                        height: 10,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AppColors.black,
-                        ),
-                      ),
-                    )
-                  : null,
-            ),
-          ],
-        ),
-      ),
     );
   }
 

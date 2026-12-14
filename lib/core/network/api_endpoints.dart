@@ -60,6 +60,12 @@ abstract class ApiEndpoints {
   static const String paymentAttach = "stripe/confirm";
   static const String paymentSheet = "paymentsheet";
 
+  // Sandbox is the only backend Whop contract supplied so far.
+  static String whopConfirm(String checkoutId) =>
+      'payment/whop/sandbox/${Uri.encodeComponent(checkoutId)}/confirm';
+  static String whopStatus(String checkoutId) =>
+      'payment/whop/sandbox/${Uri.encodeComponent(checkoutId)}/status';
+
   /// 💬 Chat (external-chat)
   static const String chatRooms = 'external-chat/rooms';
   static const String chatDirectory = 'external-chat/directory';

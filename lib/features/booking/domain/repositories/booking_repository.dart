@@ -123,7 +123,7 @@ abstract class BookingRepository {
     required Map<String, dynamic> data,
   });
 
-  /// POST bookings/{bookingId}/paymentsheet — open Stripe/Commas payment.
+  /// POST bookings/{bookingId}/paymentsheet — open Whop payment.
   Future<Either<AppException, Map<String, dynamic>>> openPaymentSheet({
     required int bookingId,
     required Map<String, dynamic> data,

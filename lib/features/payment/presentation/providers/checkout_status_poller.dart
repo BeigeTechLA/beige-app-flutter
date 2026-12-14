@@ -3,20 +3,42 @@ import 'dart:async';
 /// Watches for backend-confirmed payment when hosted checkout does not redirect.
 /// Schedules after each request so slow requests never overlap.
 class CheckoutStatusPoller {
-  CheckoutStatusPoller({required this.isPaid, required this.onPaid});
+  CheckoutStatusPoller({
+    required this.isPaid,
+    required this.onPaid,
+    this.onTimeout,
+    this.interval = const Duration(seconds: 3),
+    this.timeout = const Duration(minutes: 2),
+    this.immediate = false,
+  });
 
   final Future<bool> Function() isPaid;
   final void Function() onPaid;
+  final void Function()? onTimeout;
+  final Duration interval;
+  final Duration timeout;
+  final bool immediate;
   Timer? _timer;
+  Timer? _deadline;
   bool _stopped = false;
+  bool _started = false;
 
   void start() {
-    if (_stopped || _timer != null) return;
-    _schedule();
+    if (_stopped || _started) return;
+    _started = true;
+    _deadline = Timer(timeout, () {
+      stop();
+      onTimeout?.call();
+    });
+    if (immediate) {
+      _check();
+    } else {
+      _schedule();
+    }
   }
 
   void _schedule() {
-    _timer = Timer(const Duration(seconds: 3), _check);
+    _timer = Timer(interval, _check);
   }
 
   Future<void> _check() async {
@@ -37,5 +59,6 @@ class CheckoutStatusPoller {
   void stop() {
     _stopped = true;
     _timer?.cancel();
+    _deadline?.cancel();
   }
 }
