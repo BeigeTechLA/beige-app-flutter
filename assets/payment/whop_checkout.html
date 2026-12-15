@@ -33,6 +33,12 @@
         type, ...fields, bridgeKey: config.bridgeKey, checkoutId: config.checkoutSessionId
       }));
       const update = () => { button.disabled = !complete || busy || submitted; };
+      const elementError = (element, failure) => {
+        if (element === 'card') { complete = false; update(); }
+        error.textContent = `Unable to load the ${element} field. Please reload checkout and try again.`;
+        // Send only diagnostic codes, never card data or arbitrary SDK payloads.
+        emit('elementError', { element, code: String(failure?.code || 'UNKNOWN').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80) });
+      };
       window.BeigeWhop = {
         initialize(input) {
           if (config) return;
@@ -44,13 +50,13 @@
             // checkout session is bound by our backend /:checkoutId/confirm;
             // it is not an undocumented Payments SDK option.
             payments = whop.payments.create({ accountId: config.accountId, returnUrl: config.returnUrl });
-            payments.create('branding').mount('#branding');
-            payments.create('email').mount('#email');
-            payments.create('address', { mode: 'billing', defaultValues: { name: config.fullName } }).mount('#address');
+            payments.create('branding', { onError: e => elementError('branding', e) }).mount('#branding');
+            payments.create('email', { onError: e => elementError('email', e) }).mount('#email');
+            payments.create('address', { mode: 'billing', defaultValues: { name: config.fullName }, onError: e => elementError('address', e) }).mount('#address');
             payments.create('card', {
               onReady: () => emit('ready'),
               onChange: event => { complete = event.complete === true; update(); },
-              onError: () => emit('loadError')
+              onError: e => elementError('card', e)
             }).mount('#card');
           } catch (_) { emit('loadError'); }
         },

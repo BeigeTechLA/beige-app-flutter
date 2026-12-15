@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -40,6 +41,8 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
   bool _hostAvailable = false;
   bool _foreground = true;
   String? _initializationError;
+  String? _elementLoadError;
+  bool _pageInitialized = false;
   late final String _bridgeKey = base64UrlEncode(
     List<int>.generate(24, (_) => Random.secure().nextInt(256)),
   );
@@ -92,13 +95,30 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
   }
 
   Future<void> _loadCard() async {
+    if (kDebugMode) {
+      debugPrint('[Whop] Checkout HTML: assets/payment/whop_checkout.html');
+      debugPrint('[Whop] Return/base URL: $_returnUrl');
+      debugPrint(
+        '[Whop] SDK URL: https://cdn.whop.com/elements/amber/elements.js',
+      );
+    }
     _loading = true;
     _hostAvailable = false;
     _loadError = false;
+    _elementLoadError = null;
+    _pageInitialized = false;
     final controller = WebViewController();
     _web = controller;
     _loadDeadline?.cancel();
-    _loadDeadline = Timer(const Duration(seconds: 30), _showLoadError);
+    _loadDeadline = Timer(const Duration(seconds: 30), () {
+      if (!mounted || controller != _web) return;
+      if (kDebugMode) debugPrint('[Whop] Card readiness timed out after 30s');
+      if (_pageInitialized && !_checkout!.submitted) {
+        _showElementError('Card details are taking too long to load.');
+      } else {
+        _showLoadError();
+      }
+    });
     try {
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await controller.addJavaScriptChannel(
@@ -120,6 +140,7 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
                   _loading = false;
                   _loadError = false;
                   _hostAvailable = true;
+                  _elementLoadError = null;
                 });
                 if (_checkout!.phase == WhopCheckoutPhase.authenticating) {
                   _authenticate();
@@ -130,6 +151,16 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
                 }
               case 'loadError':
                 _showLoadError();
+              case 'elementError':
+                if (kDebugMode) {
+                  debugPrint(
+                    '[Whop] Element failure: ${message['element']} '
+                    'code=${message['code']}',
+                  );
+                }
+                if (!_checkout!.submitted) {
+                  _showElementError('A payment field could not load.');
+                }
               case 'authenticationFinished':
                 _authRunning = false;
                 _checkout!.authenticationFinished();
@@ -163,12 +194,39 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
               await controller.runJavaScript(
                 'window.BeigeWhop.initialize(${jsonEncode(config)});',
               );
+              if (mounted && controller == _web) _pageInitialized = true;
             } catch (_) {
               _showLoadError();
             }
           },
           onWebResourceError: (error) {
+            if (!mounted || controller != _web) return;
+            if (kDebugMode) {
+              // Omit query strings, which may contain payment credentials.
+              final uri = Uri.tryParse(error.url ?? '');
+              final location =
+                  uri != null &&
+                      (uri.scheme == 'https' || uri.scheme == 'http') &&
+                      uri.host.isNotEmpty
+                  ? '${uri.origin}${uri.path}'
+                  : 'local or unknown resource';
+              debugPrint(
+                '[Whop] Web resource error ${error.errorCode}: '
+                '$location (mainFrame=${error.isForMainFrame})',
+              );
+            }
             if (error.isForMainFrame == true) _showLoadError();
+          },
+          onHttpError: (error) {
+            if (!kDebugMode || controller != _web) return;
+            final uri = error.response?.uri ?? error.request?.uri;
+            final location =
+                uri != null &&
+                    (uri.scheme == 'https' || uri.scheme == 'http') &&
+                    uri.host.isNotEmpty
+                ? '${uri.origin}${uri.path}'
+                : 'unknown resource';
+            debugPrint('[Whop] HTTP ${error.response?.statusCode}: $location');
           },
         ),
       );
@@ -238,6 +296,14 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
     if (_checkout?.submitted == true) _checkout!.authenticationFinished();
   }
 
+  void _showElementError(String message) {
+    _loadDeadline?.cancel();
+    setState(() {
+      _loading = false;
+      _elementLoadError = message;
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
@@ -281,6 +347,33 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
                     ),
                   if (showCard && !_loadError && _loading)
                     const Center(child: CircularProgressIndicator()),
+                  if (showCard &&
+                      !_loadError &&
+                      !_checkout!.submitted &&
+                      _elementLoadError != null)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Material(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _elementLoadError!,
+                                textAlign: TextAlign.center,
+                              ),
+                              TextButton(
+                                onPressed: _loadCard,
+                                child: const Text('Reload checkout'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   if (!showCard || _loadError)
                     Center(
                       child: SingleChildScrollView(
