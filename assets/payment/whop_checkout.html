@@ -51,7 +51,7 @@
             // it is not an undocumented Payments SDK option.
             payments = whop.payments.create({ accountId: config.accountId, returnUrl: config.returnUrl });
             payments.create('branding', { onError: e => elementError('branding', e) }).mount('#branding');
-            payments.create('email', { onError: e => elementError('email', e) }).mount('#email');
+            payments.create('email', { defaultValue: config.email || '', onError: e => elementError('email', e) }).mount('#email');
             payments.create('address', { mode: 'billing', defaultValues: { name: config.fullName }, onError: e => elementError('address', e) }).mount('#address');
             payments.create('card', {
               onReady: () => emit('ready'),

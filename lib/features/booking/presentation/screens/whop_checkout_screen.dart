@@ -6,11 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import '../../../../config/env.dart';
 import '../../../payment/presentation/providers/payment_providers.dart';
 import '../../../payment/presentation/providers/whop_checkout_notifier.dart';
 
 enum WhopCheckoutResult { confirmed, dismissed }
+
+/// NSURLErrorCancelled and WebKitErrorFrameLoadInterruptedByPolicyChange.
+const _benignErrorCodes = {-999, 102};
 
 class WhopCheckoutScreen extends ConsumerStatefulWidget {
   const WhopCheckoutScreen({
@@ -120,6 +124,11 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
       }
     });
     try {
+      // Debug only: lets Safari Web Inspector attach to the checkout WebView.
+      final platform = controller.platform;
+      if (kDebugMode && platform is WebKitWebViewController) {
+        await platform.setInspectable(true);
+      }
       await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await controller.addJavaScriptChannel(
         'WhopBridge',
@@ -215,6 +224,9 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
                 '$location (mainFrame=${error.isForMainFrame})',
               );
             }
+            // iOS reports navigations we prevent (102) or that are superseded
+            // (-999) as main-frame errors; neither means the page failed.
+            if (_benignErrorCodes.contains(error.errorCode)) return;
             if (error.isForMainFrame == true) _showLoadError();
           },
           onHttpError: (error) {
@@ -255,7 +267,13 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
       return NavigationDecision.prevent;
     }
     if (!request.isMainFrame) {
-      return uri?.scheme == 'https' || request.url == 'about:blank'
+      // Payment SDK frames may be created from srcdoc, blob or data documents.
+      final scheme = uri?.scheme;
+      return scheme == 'https' ||
+              scheme == 'blob' ||
+              scheme == 'data' ||
+              request.url == 'about:blank' ||
+              request.url == 'about:srcdoc'
           ? NavigationDecision.navigate
           : NavigationDecision.prevent;
     }
