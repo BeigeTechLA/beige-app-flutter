@@ -46,4 +46,13 @@ class AnalyticsEvents {
 
   // Account
   static const String accountDeleted = 'account_deleted';
+
+  // Find My Face (never include image data, paths or folder names)
+  static const String faceScanConsent = 'face_scan_consent';
+  static const String faceScanStarted = 'face_scan_started';
+  static const String faceScanCompleted = 'face_scan_completed';
+  static const String faceScanRetry = 'face_scan_retry';
+  static const String faceScanCancelled = 'face_scan_cancelled';
+  static const String faceMatchDownloaded = 'face_match_downloaded';
+  static const String faceMatchShared = 'face_match_shared';
 }

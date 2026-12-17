@@ -57,6 +57,11 @@ class DrawerScreen extends ConsumerWidget {
       activeIcon: AppAssets.active_file_manager,
       inactiveIcon: AppAssets.inactive_filemanager,
     ),
+    _DrawerMenuItemData(
+      label: 'Find My Face',
+      route: '/find-my-face',
+      icon: Icons.search,
+    ),
   ];
 
   @override
@@ -242,6 +247,7 @@ class DrawerScreen extends ConsumerWidget {
                     label: item.label,
                     activeIcon: item.activeIcon,
                     inactiveIcon: item.inactiveIcon,
+                    icon: item.icon,
                     isActive: isActive,
                     onTap: () {
                       Navigator.pop(context);
@@ -255,6 +261,8 @@ class DrawerScreen extends ConsumerWidget {
                         context.goNamed(RouteNames.meetings);
                       } else if (item.route == '/file-manager') {
                         context.goNamed(RouteNames.fileManager);
+                      } else if (item.route == '/find-my-face') {
+                        context.pushNamed(RouteNames.findMyFace);
                       } else {
                         context.go(item.route);
                       }
@@ -270,24 +278,28 @@ class DrawerScreen extends ConsumerWidget {
   }
 }
 
+/// Menu entry: either SVG asset icons or a Material [icon].
 class _DrawerMenuItemData {
   final String label;
   final String route;
-  final String activeIcon;
-  final String inactiveIcon;
+  final String? activeIcon;
+  final String? inactiveIcon;
+  final IconData? icon;
 
   const _DrawerMenuItemData({
     required this.label,
     required this.route,
-    required this.activeIcon,
-    required this.inactiveIcon,
-  });
+    this.activeIcon,
+    this.inactiveIcon,
+    this.icon,
+  }) : assert(icon != null || (activeIcon != null && inactiveIcon != null));
 }
 
 class _DrawerItem extends StatelessWidget {
   final String label;
-  final String activeIcon;
-  final String inactiveIcon;
+  final String? activeIcon;
+  final String? inactiveIcon;
+  final IconData? icon;
   final bool isActive;
   final VoidCallback onTap;
 
@@ -295,6 +307,7 @@ class _DrawerItem extends StatelessWidget {
     required this.label,
     required this.activeIcon,
     required this.inactiveIcon,
+    required this.icon,
     required this.isActive,
     required this.onTap,
   });
@@ -308,12 +321,18 @@ class _DrawerItem extends StatelessWidget {
         width: 32,
         height: 32,
         child: Center(
-          child: SvgPicture.asset(
-            isActive ? activeIcon : inactiveIcon,
-            width: 24,
-            height: 24,
-            fit: BoxFit.contain,
-          ),
+          child: icon != null
+              ? Icon(
+                  icon,
+                  size: 24,
+                  color: isActive ? AppColors.white : AppColors.white38,
+                )
+              : SvgPicture.asset(
+                  (isActive ? activeIcon : inactiveIcon)!,
+                  width: 24,
+                  height: 24,
+                  fit: BoxFit.contain,
+                ),
         ),
       ),
       title: Text(

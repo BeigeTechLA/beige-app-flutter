@@ -145,6 +145,15 @@ abstract class ApiEndpoints {
       'external-file-manager/share/$token/view-url';
   static String fmShareDownloadUrl(String token) =>
       'external-file-manager/share/$token/download-url';
+
+  // ── Find My Face (face scan) ──────────────────────────────────
+  static String faceScanIndexStatus(String externalId) =>
+      'external-file-manager/face-scan/index-status/$externalId';
+  static const String faceScanUploadPolicy =
+      'external-file-manager/face-scan/query-upload-policy';
+  static const String faceScanJobs = 'external-file-manager/face-scan/jobs';
+  static String faceScanJob(String jobId) =>
+      'external-file-manager/face-scan/jobs/$jobId';
   static const String comments = 'comments';
   static String commentReply(String id) => 'comments/$id/reply';
   static String commentById(String id) => 'comments/$id';

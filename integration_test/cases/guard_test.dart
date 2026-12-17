@@ -39,6 +39,7 @@ const _guardedRoutes = [
   ('payment_method', '/payment-method/999'),
   ('finding_perfect', '/finding-perfect'),
   ('recommended_details', '/recommended/1'),
+  ('find_my_face', '/find-my-face'),
 ];
 
 void runGuardTests(ReportBuilder report) {

@@ -36,6 +36,9 @@ import '../features/booking/presentation/screens/add_ons_screen.dart';
 import '../features/booking/presentation/screens/review_confirm_v2_screen.dart';
 import '../features/booking/domain/entities/booking_flow_enums.dart';
 import '../features/file_manager/presentation/routes/file_manager_routes.dart';
+import '../features/find_my_face/presentation/models/face_match_viewer_args.dart';
+import '../features/find_my_face/presentation/screens/face_match_viewer_screen.dart';
+import '../features/find_my_face/presentation/screens/find_my_face_screen.dart';
 import '../features/file_manager/presentation/screens/file_manager_screen.dart';
 import '../features/meetings/presentation/screens/create_meeting_screen.dart';
 import '../features/meetings/presentation/screens/edit_meeting_screen.dart';
@@ -1019,6 +1022,21 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/meetings',
         name: RouteNames.meetings,
         builder: (context, state) => const MeetingsScreen(),
+      ),
+
+      // Find My Face — pushed from the drawer so Back returns to it.
+      MaterialGoRoute(
+        path: '/find-my-face',
+        name: RouteNames.findMyFace,
+        builder: (context, state) => const FindMyFaceScreen(),
+      ),
+      MaterialGoRoute(
+        path: '/find-my-face/photo',
+        name: RouteNames.findMyFacePhoto,
+        builder: (context, state) => FaceMatchViewerScreen(
+          args:
+              state.extra as FaceMatchViewerArgs? ?? FaceMatchViewerArgs.empty,
+        ),
       ),
 
       MaterialGoRoute(

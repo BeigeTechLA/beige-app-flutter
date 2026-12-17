@@ -108,6 +108,9 @@ const _protectedRoutes = [
   ('app_preferences', '/app-preferences', null),
   ('delete_account', '/delete-account', null),
   ('delete_account_otp', '/delete-account-otp', null),
+  ('find_my_face', '/find-my-face', null),
+  // No extra → viewer shows its "Photo unavailable" fallback.
+  ('find_my_face_photo', '/find-my-face/photo', null),
 ];
 
 /// Public routes — no auth required.

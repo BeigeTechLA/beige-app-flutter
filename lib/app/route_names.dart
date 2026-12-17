@@ -22,6 +22,8 @@ abstract class RouteNames {
   static const filesFolder = 'files_folder';
   static const filesSuccess = 'files_success';
   static const meetings = 'meetings';
+  static const findMyFace = 'find_my_face';
+  static const findMyFacePhoto = 'find_my_face_photo';
   static const meetingCreate = 'meeting_create';
   static const meetingEdit = 'meeting_edit';
   static const meetingScheduled = 'meeting_scheduled';

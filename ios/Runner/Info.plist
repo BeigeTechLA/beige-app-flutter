@@ -31,7 +31,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>This app needs camera access to take profile pictures.</string>
+	<string>Beige uses your camera to take profile pictures and to take a selfie for Find My Face, which finds you in your shoot photos.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Beige uses your location to help you find nearby photographers and set shoot locations on the map.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
@@ -39,7 +39,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>This app needs permission to save cropped images.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>This app needs access to your photo library to upload profile pictures.</string>
+	<string>Beige uses your photo library to upload profile pictures and to choose a photo of yourself for Find My Face.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
