@@ -1,6 +1,6 @@
 # Commas to Whop payment migration plan
 
-Status: Whop sandbox client flow implemented in commits `3a1463d` and `20b5eb9`. Backend contract answers B1–B10 are recorded below; B7 retry behavior and B11 sandbox acceptance remain open. Real sandbox end-to-end validation, verified 3DS handling, and production configuration remain open.
+Status: Whop sandbox client flow implemented in commits `3a1463d` and `20b5eb9`. Card element seeding fixed in `39faf74` (2026-12-17): amount and currency are now passed to Whop Payments; the card renders and accepts input in the iOS simulator sandbox. Backend contract answers B1–B10 are recorded below; B7 retry behavior and B11 sandbox acceptance remain open. Real sandbox end-to-end validation, verified 3DS handling, and production configuration remain open.
 
 Scope: Migrate both the current booking review flow and the older shoot review payment entry point to shared Whop checkout logic.
 
@@ -10,12 +10,26 @@ Status key: Complete | Pending app change | Awaiting sandbox verification | Awai
 
 1. Submit the booking successfully.
 2. Call `POST /api/bookings/:bookingId/paymentsheet` with `{"payment_method":"whop"}`.
-3. Read `data.account_id` and `data.checkout_session_id` and initialize the Whop secure card element.
+3. Read `data.account_id`, `data.checkout_session_id`, `data.amount` and `data.currency`, convert the amount to minor units, and initialize the Whop secure card element with `whop.payments.create({ accountId, currency, amount, returnUrl })`.
 4. Obtain a `confirmation_token` from the element.
 5. Call `POST /api/payment/whop/sandbox/:checkoutId/confirm` with `{"confirmation_token":"ctok_..."}`.
 6. Retain the returned `data.paymentId`.
 7. Poll `GET /api/payment/whop/sandbox/:checkoutId/status?payment_id=pay_...`.
 8. Show booking success only when the backend returns `confirmed == true`.
+
+### Amount and currency (required for the card element)
+
+Whop Payments must receive `accountId`, `currency` and `amount` together (never with `plan`). Without them the card element never finishes loading and reports `CONTROLLER_SEED_TIMEOUT`; email, address and branding elements still render, which makes the failure look card-specific.
+
+| Field | Backend `/paymentsheet` | Sent to Whop |
+|---|---|---|
+| `amount` | Major units, integer today (e.g. `520` = $520.00; `subtotal 500` + 4% `card_processing_fee 20`) | Minor units: `52000` |
+| `currency` | Lowercase ISO 4217 (`usd`) | Same, validated `^[a-z]{3}$` |
+
+- Conversion: `round(amount × 100)`; zero-decimal currencies (JPY, KRW, …) ×1; three-decimal (KWD, BHD, …) ×1000. Decimal or numeric-string amounts are accepted.
+- Missing, zero, negative or invalid pricing fails checkout creation; the page also rejects a non-integer amount before calling Whop.
+- Saved recovery attempts store `amount_minor` (already minor units, never reconverted). An unsubmitted attempt saved before pricing was stored is discarded and a fresh checkout is created; submitted attempts are always kept.
+- If backend ever switches `amount` to minor units, `WhopCheckout.fromJson` must change, or charges display 100× too high.
 
 Confirmed: `:checkoutId` is `data.checkout_session_id`; status returns top-level `confirmed`. All APIs use existing client authentication and mobile headers. Current endpoints and Whop environment are sandbox only.
 
@@ -23,7 +37,7 @@ Confirmed: `:checkoutId` is `data.checkout_session_id`; status returns top-level
 
 | Event | App behavior |
 |---|---|
-| Card input validation error | Keep checkout open and display the element's validation feedback. |
+| Card input validation error | Keep checkout open and display the element's validation feedback. When `createConfirmationToken` fails, show Whop's own message (e.g. missing billing city/state), falling back to a generic message; the text stays in the page and is never sent over the bridge. |
 | Token created | Submit it once to the backend; do not show success. |
 | Confirmation returns payment ID | Start status verification. |
 | HTTP 400/404/409 confirmation response | Show a payment status unavailable/review message appropriate to the response; do not infer a card decline or automatically retry. |
@@ -45,7 +59,7 @@ Raw card details remain inside the secure element. Do not log confirmation token
 | Establish submit → paymentsheet → token → confirm → status sequence | Complete |
 | Confirm checkout ID mapping and response schemas | Complete (B1) |
 | Record current error, idempotency, and lost-response recovery limits | Complete (B3, B5, B6) |
-| Verify Whop element initialization against backend-created checkout sessions on real sandbox | Awaiting sandbox verification |
+| Verify Whop element initialization against backend-created checkout sessions on real sandbox | Card renders on iOS simulator sandbox once amount/currency are passed; Android and token submission pending |
 | Confirm current sandbox and production configuration | Sandbox confirmed; production pending (B10) |
 
 Completion criteria: Documented request/response examples and a defined action for each payment outcome. Verify that the element supports the proposed WebView host before committing to its asset implementation.
@@ -55,6 +69,7 @@ Completion criteria: Documented request/response examples and a defined action f
 | Task | Status |
 |---|---|
 | Create a Whop checkout model with account and session identifiers | Complete |
+| Parse amount/currency and convert to minor units | Complete (`39faf74`) |
 | Create typed confirmation and status models | Complete |
 | Send `payment_method: whop` to paymentsheet | Complete |
 | Add confirmation request | Complete |
@@ -68,7 +83,7 @@ Completion criteria: Session creation, confirmation, and status checks work inde
 | Task | Status |
 |---|---|
 | Add WhopCheckoutScreen using the existing WebView dependency where supported | Complete; live sandbox validation pending |
-| Initialize the secure element from backend session data | Implemented; real session binding needs sandbox verification |
+| Initialize the secure element from backend session data | Implemented with amount/currency; card loads in iOS simulator sandbox, token → confirm path pending |
 | Add a controlled bridge for readiness, validation, and token events | Complete; native iOS fixture passes |
 | Send only the confirmation token to backend confirmation | Complete |
 | Add loading, validation, submission, processing, and unavailable states | Complete |
@@ -112,7 +127,7 @@ Completion criteria: Both entry points use the same payment outcome rules. Booki
 
 | Task | Status |
 |---|---|
-| Test requests, response parsing, and missing required fields | Complete |
+| Test requests, response parsing, and missing required fields | Complete, including amount/currency conversion and stale-attempt recovery |
 | Test pending → confirmed and pending behavior (`confirmed: false` remains pending) | Complete in mocked tests; real webhook path pending |
 | Test invalid tokens and ownership/session errors (400/404/409), provider errors (502), declines, expiry, and 3DS | API errors modeled; decline/expiry/3DS require sandbox validation (B11) |
 | Test interrupted confirmation, duplicate taps, dismissal, and resume | Complete in mocked tests; backend recovery remains unverified |
@@ -154,10 +169,10 @@ B1–B6 and B8–B10 are answered. These are fixed assumptions for the current c
 
 ### Integration verification outside the backend contract
 
-- Validate secure-element initialization and checkout-session binding using a real backend-created sandbox session.
+- Validate secure-element initialization and checkout-session binding using a real backend-created sandbox session. Card initialization verified on iOS simulator (2026-12-17); full token → confirm → status path still pending.
 - Verify supported WebView origins, HTTPS/hosting requirements, navigation, and authentication callbacks on Android and iOS.
 - Confirm 3DS navigation and cancellation behavior in Android and iOS WebViews before enabling that path.
-- Reference consulted during planning: [Whop payment component guide](https://whop.com/network/components/checkout/). Exact session initialization and mobile support still need verification.
+- Reference consulted during planning: [Whop payment component guide](https://whop.com/network/components/checkout/). Payments options (amount/currency/minor units, pairing rules): [Whop Elements Payments overview](https://docs.whop.com/elements/latest/payments/overview.md). Exact session initialization and mobile support still need verification.
 
 ## Code file change table
 
@@ -166,7 +181,7 @@ Paths are relative to the repository root. New names are proposed and may be ref
 | File | Planned change |
 |---|---|
 | `lib/core/network/api_endpoints.dart` | Add Whop confirm/status endpoint builders. |
-| `lib/features/payment/domain/entities/whop_checkout.dart` (new) | Parse and validate session details. |
+| `lib/features/payment/domain/entities/whop_checkout.dart` (new) | Parse and validate session details, amount (minor units) and currency. |
 | `lib/features/payment/domain/entities/whop_payment_result.dart` (new) | Model confirmation, status, and documented errors. |
 | `lib/features/payment/domain/entities/commas_checkout.dart` | Remove after migration. |
 | `lib/features/payment/domain/repositories/payment_repository.dart` | Define Whop session, confirmation, and status operations. |
