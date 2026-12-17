@@ -48,10 +48,18 @@ void main() {
     'paymentsheet sends whop and preserves authenticated API prefix',
     () async {
       adapter.response = {
-        'data': {'account_id': 'biz_test', 'checkout_session_id': 'ch_test'},
+        'data': {
+          'account_id': 'biz_test',
+          'checkout_session_id': 'ch_test',
+          'amount': 520,
+          'currency': 'usd',
+        },
       };
       final result = await repository.createWhopCheckout(bookingId: 42);
       expect(result.isRight(), isTrue);
+      final checkout = result.getOrElse(() => throw StateError('no session'));
+      expect(checkout.amountMinor, 52000);
+      expect(checkout.currency, 'usd');
       final request = adapter.requests.single;
       expect(request.uri.path, '/api/bookings/42/paymentsheet');
       expect(request.method, 'POST');

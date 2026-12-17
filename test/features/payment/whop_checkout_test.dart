@@ -17,6 +17,8 @@ void main() {
   const session = WhopCheckout(
     accountId: 'biz_test',
     checkoutSessionId: 'ch_test',
+    amountMinor: 52000,
+    currency: 'usd',
   );
   late MockRepository repo;
   late WhopAttemptStore store;
@@ -69,9 +71,78 @@ void main() {
   test('session rejects missing fields and unwraps data', () {
     expect(() => WhopCheckout.fromJson({'data': {}}), throwsFormatException);
     expect(
-      WhopCheckout.fromJson({'data': session.toJson()}).accountId,
+      WhopCheckout.fromJson({
+        'data': {...session.toJson(), 'amount': 520},
+      }).accountId,
       'biz_test',
     );
+  });
+
+  group('pricing', () {
+    Map<String, dynamic> sheet(Object? amount, Object? currency) => {
+      'data': {
+        'account_id': 'biz_test',
+        'checkout_session_id': 'ch_test',
+        'amount': amount,
+        'currency': currency,
+      },
+    };
+
+    test('converts major-unit amount to minor units', () {
+      final checkout = WhopCheckout.fromJson(sheet(520, 'usd'));
+      expect(checkout.amountMinor, 52000);
+      expect(checkout.currency, 'usd');
+      expect(WhopCheckout.fromJson(sheet(10.00, 'usd')).amountMinor, 1000);
+      expect(WhopCheckout.fromJson(sheet('19.99', 'USD')).amountMinor, 1999);
+    });
+
+    test('respects zero- and three-decimal currencies', () {
+      expect(toMinorUnits(1500, 'jpy'), 1500);
+      expect(toMinorUnits(1.5, 'kwd'), 1500);
+    });
+
+    test('rejects missing, zero or invalid pricing', () {
+      for (final data in [
+        sheet(null, 'usd'),
+        sheet(520, null),
+        sheet(0, 'usd'),
+        sheet(-5, 'usd'),
+        sheet('abc', 'usd'),
+        sheet(520, 'dollars'),
+      ]) {
+        expect(() => WhopCheckout.fromJson(data), throwsFormatException);
+      }
+    });
+
+    test('stored attempt round-trips minor units without reconverting', () {
+      final restored = WhopCheckout.fromStoredJson(session.toJson());
+      expect(restored.amountMinor, 52000);
+      expect(restored.currency, 'usd');
+      final legacy = WhopCheckout.fromStoredJson({
+        'account_id': 'biz_test',
+        'checkout_session_id': 'ch_test',
+      });
+      expect(legacy.hasPricing, isFalse);
+    });
+  });
+
+  testCheckout('unsubmitted attempt saved without pricing starts fresh', (
+    tester,
+  ) async {
+    await store.write(
+      5,
+      const WhopAttempt(
+        checkout: WhopCheckout(
+          accountId: 'biz_old',
+          checkoutSessionId: 'ch_old',
+        ),
+      ),
+    );
+    await controller.initialize();
+    await tester.pump();
+    verify(() => repo.createWhopCheckout(bookingId: 5)).called(1);
+    expect(controller.checkout!.amountMinor, 52000);
+    expect(controller.phase, WhopCheckoutPhase.cardEntry);
   });
 
   test('only boolean confirmed authorizes success', () {

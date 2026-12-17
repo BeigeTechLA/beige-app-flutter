@@ -102,6 +102,11 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
     if (kDebugMode) {
       debugPrint('[Whop] Checkout HTML: assets/payment/whop_checkout.html');
       debugPrint('[Whop] Return/base URL: $_returnUrl');
+      final checkout = _checkout?.checkout;
+      debugPrint(
+        '[Whop] Pricing: amount=${checkout?.amountMinor} '
+        'currency=${checkout?.currency}',
+      );
       debugPrint(
         '[Whop] SDK URL: https://cdn.whop.com/elements/amber/elements.js',
       );
@@ -192,6 +197,8 @@ class _WhopCheckoutScreenState extends ConsumerState<WhopCheckoutScreen>
             final config = {
               'accountId': _checkout!.checkout!.accountId,
               'checkoutSessionId': _checkout!.checkout!.checkoutSessionId,
+              'amount': _checkout!.checkout!.amountMinor,
+              'currency': _checkout!.checkout!.currency,
               'bridgeKey': _bridgeKey,
               'returnUrl': _returnUrl,
               'resumeOnly': _checkout!.submitted,

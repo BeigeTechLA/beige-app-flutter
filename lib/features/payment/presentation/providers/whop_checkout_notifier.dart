@@ -58,7 +58,12 @@ class WhopCheckoutNotifier extends ChangeNotifier {
     _started = true;
     try {
       _attempt = store.read(bookingId);
-      if (_attempt == null) {
+      // Attempts saved before pricing was stored cannot seed the card element.
+      // Nothing was submitted, so a fresh checkout cannot double charge.
+      final stale =
+          _attempt?.submitted == false &&
+          _attempt?.checkout.hasPricing == false;
+      if (_attempt == null || stale) {
         final result = await repository.createWhopCheckout(
           bookingId: bookingId,
         );

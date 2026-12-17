@@ -19,7 +19,7 @@ class WhopAttempt {
   };
 
   factory WhopAttempt.fromJson(Map<String, dynamic> json) => WhopAttempt(
-    checkout: WhopCheckout.fromJson(json),
+    checkout: WhopCheckout.fromStoredJson(json),
     submitted: json['submitted'] == true,
     paymentId: json['paymentId'] as String?,
   );

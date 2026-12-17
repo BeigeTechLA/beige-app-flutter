@@ -19,6 +19,8 @@ void main() {
   const session = WhopCheckout(
     accountId: 'biz_test',
     checkoutSessionId: 'ch_test',
+    amountMinor: 52000,
+    currency: 'usd',
   );
   late WhopAttemptStore store;
   late MockPaymentRepository repo;

@@ -33,6 +33,14 @@
         type, ...fields, bridgeKey: config.bridgeKey, checkoutId: config.checkoutSessionId
       }));
       const update = () => { button.disabled = !complete || busy || submitted; };
+      const fallbackMessage = 'Please check your card and billing details, then try again.';
+      // Whop's own validation text (e.g. a missing billing city) is far more
+      // useful than a generic message. It stays inside this page via
+      // textContent and is never sent over the bridge.
+      const validationMessage = failure => {
+        const text = typeof failure?.message === 'string' ? failure.message.trim() : '';
+        return text ? text.slice(0, 200) : fallbackMessage;
+      };
       const elementError = (element, failure) => {
         if (element === 'card') { complete = false; update(); }
         error.textContent = `Unable to load the ${element} field. Please reload checkout and try again.`;
@@ -49,7 +57,19 @@
             // Public Payments API supports account-only token collection. The
             // checkout session is bound by our backend /:checkoutId/confirm;
             // it is not an undocumented Payments SDK option.
-            payments = whop.payments.create({ accountId: config.accountId, returnUrl: config.returnUrl });
+            // Whop requires accountId + currency + amount together; amount is in
+            // minor units (e.g. $10.00 = 1000). Without them the card cannot seed.
+            if (!Number.isSafeInteger(config.amount) || config.amount <= 0 ||
+                typeof config.currency !== 'string' || !/^[a-z]{3}$/.test(config.currency)) {
+              emit('loadError');
+              return;
+            }
+            payments = whop.payments.create({
+              accountId: config.accountId,
+              currency: config.currency,
+              amount: config.amount,
+              returnUrl: config.returnUrl
+            });
             payments.create('branding', { onError: e => elementError('branding', e) }).mount('#branding');
             payments.create('email', { defaultValue: config.email || '', onError: e => elementError('email', e) }).mount('#email');
             payments.create('address', { mode: 'billing', defaultValues: { name: config.fullName }, onError: e => elementError('address', e) }).mount('#address');
@@ -74,11 +94,12 @@
         busy = true; error.textContent = ''; update();
         try {
           const result = await payments.createConfirmationToken({ billingDetails: { email: config.email, name: config.fullName, phone: config.phone } });
-          if (!result || !/^ctok_[A-Za-z0-9_-]+$/.test(result.confirmationToken)) throw new Error('Invalid token');
+          if (result?.error) throw result.error;
+          if (!result || !/^ctok_[A-Za-z0-9_-]+$/.test(result.confirmationToken)) throw new Error('');
           submitted = true;
           emit('token', { token: result.confirmationToken });
-        } catch (_) {
-          error.textContent = 'Please check your card and billing details, then try again.';
+        } catch (failure) {
+          error.textContent = validationMessage(failure);
           emit('validationError');
         } finally { busy = false; update(); }
       });
