@@ -1,9 +1,11 @@
+import 'package:beige/app/assets.dart';
 import 'package:beige/app/route_names.dart';
 import 'package:beige/core/providers/core_providers.dart';
 import 'package:beige/core/providers/guest_mode_provider.dart';
 import 'package:beige/features/app_drawer/screen/drawer_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
@@ -50,7 +52,7 @@ void main() {
     return container;
   }
 
-  testWidgets('drawer lists Find My Face with a search icon', (tester) async {
+  testWidgets('drawer lists Find My Face with its SVG icon', (tester) async {
     await pumpDrawer(tester);
 
     final tile = find.ancestor(
@@ -59,19 +61,30 @@ void main() {
     );
     expect(tile, findsOneWidget);
     expect(
-      find.descendant(of: tile, matching: find.byIcon(Icons.search)),
+      find.descendant(
+        of: tile,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is SvgPicture &&
+              w.bytesLoader is SvgAssetLoader &&
+              (w.bytesLoader as SvgAssetLoader).assetName ==
+                  AppAssets.inactiveFindMyFace,
+        ),
+      ),
       findsOneWidget,
     );
   });
 
-  testWidgets('tapping it pushes the screen so Back returns', (tester) async {
+  testWidgets('tapping it goes to the screen as a top-level destination', (
+    tester,
+  ) async {
     await pumpDrawer(tester);
     await tester.tap(find.text('Find My Face'));
     await tester.pumpAndSettle();
 
     expect(find.text('Find My Face page'), findsOneWidget);
     final router = GoRouter.of(tester.element(find.text('Find My Face page')));
-    expect(router.canPop(), isTrue);
+    expect(router.canPop(), isFalse);
   });
 
   testWidgets('guests get the login prompt instead', (tester) async {

@@ -60,7 +60,8 @@ class DrawerScreen extends ConsumerWidget {
     _DrawerMenuItemData(
       label: 'Find My Face',
       route: '/find-my-face',
-      icon: Icons.search,
+      activeIcon: AppAssets.activeFindMyFace,
+      inactiveIcon: AppAssets.inactiveFindMyFace,
     ),
   ];
 
@@ -262,7 +263,7 @@ class DrawerScreen extends ConsumerWidget {
                       } else if (item.route == '/file-manager') {
                         context.goNamed(RouteNames.fileManager);
                       } else if (item.route == '/find-my-face') {
-                        context.pushNamed(RouteNames.findMyFace);
+                        context.goNamed(RouteNames.findMyFace);
                       } else {
                         context.go(item.route);
                       }

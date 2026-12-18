@@ -3,16 +3,16 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../../app/assets.dart';
 import '../../../../app/colors.dart';
 import '../../../../app/route_names.dart';
 import '../../../../app/spacing.dart';
 import '../../../../app/text_styles.dart';
+import '../../../../shared/layouts/app_scaffold.dart';
 import '../../../../shared/widgets/app_button.dart';
+import '../../../../shared/widgets/app_main_toolbar.dart';
 import '../../../../shared/widgets/top_message.dart';
 import '../models/face_match_viewer_args.dart';
 import '../providers/face_scan_consent_provider.dart';
@@ -111,7 +111,8 @@ class _FindMyFaceScreenState extends ConsumerState<FindMyFaceScreen> {
     final stop = await StopSearchDialog.show(context);
     if (!stop || !mounted) return;
     _scan.cancel();
-    Navigator.of(context).pop();
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.pop();
   }
 
   @override
@@ -133,179 +134,175 @@ class _FindMyFaceScreenState extends ConsumerState<FindMyFaceScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onPopBlocked();
       },
-      child: Scaffold(
+      child: AppScaffold(
         backgroundColor: AppColors.background,
-        appBar: AppBar(
-          backgroundColor: AppColors.background,
-          surfaceTintColor: AppColors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: SvgPicture.asset(
-              AppAssets.back,
-              height: 24,
-              colorFilter: const ColorFilter.mode(
-                AppColors.white,
-                BlendMode.srcIn,
+        useSafeArea: false,
+        body: Column(
+          children: [
+            SafeArea(
+              bottom: false,
+              child: AppMainToolbar(
+                title: 'Find My Face',
+                menuEnabled: !locked,
               ),
             ),
-          ),
-          title: Text(
-            'Find My Face',
-            style: AppTextStyles.titleMedium.copyWith(
-              color: AppColors.textPrimary,
-            ),
-          ),
-        ),
-        body: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenH,
-                AppSpacing.sm,
-                AppSpacing.screenH,
-                0,
-              ),
-              sliver: SliverList.list(
-                children: [
-                  const FindMyFaceIntro(),
-                  const SizedBox(height: AppSpacing.xxl),
-                  const FindMyFaceSectionTitle('Folders'),
-                  const SizedBox(height: AppSpacing.sm),
-                  FolderSelectField(
-                    selectedCount: folders.selectedIds.length,
-                    onTap: openPicker,
-                  ),
-                  if (hasFolders) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    SelectedFolderChips(
-                      folders: folders.selectedFolders,
-                      onRemove: locked
-                          ? null
-                          : (f) => ref
-                                .read(scanFoldersProvider.notifier)
-                                .remove(f.externalId),
-                      onShowAll: openPicker,
+            Expanded(
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.screenH,
+                      AppSpacing.sm,
+                      AppSpacing.screenH,
+                      0,
                     ),
-                  ] else ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Choose at least one folder.',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.xxl),
-                  const FindMyFaceSectionTitle('Your photo'),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (photo == null)
-                    PhotoSourceButtons(
-                      onTakeSelfie: canPick
-                          ? () => _pickPhoto(ImageSource.camera)
-                          : null,
-                      onChoosePhoto: canPick
-                          ? () => _pickPhoto(ImageSource.gallery)
-                          : null,
-                    )
-                  else
-                    PhotoPreviewCard(
-                      file: photo.file,
-                      onChangePhoto: locked ? null : () => _scan.clearPhoto(),
-                    ),
-                  if (scan.photoIssue != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    PhotoIssueMessage(issue: scan.photoIssue!),
-                  ],
-                  if (_cameraDenied && photo == null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    CameraDeniedNotice(
-                      onChoosePhoto: () => _pickPhoto(ImageSource.gallery),
-                      onOpenSettings: () => ref.read(openAppSettingsProvider)(),
-                    ),
-                  ],
-                  if (photo != null) ...[
-                    const SizedBox(height: AppSpacing.base),
-                    if (locked)
-                      AppButton(
-                        label: 'Cancel search',
-                        variant: AppButtonVariant.outline,
-                        onPressed: () => _scan.cancel(),
-                      )
-                    else
-                      AppButton(
-                        label: 'Find my photos',
-                        icon: const Icon(Icons.search, size: 20),
-                        onPressed: hasFolders ? _findPhotos : null,
-                      ),
-                  ],
-                  if (scan.isStaleFor(folders.selectedIds)) ...[
-                    const SizedBox(height: AppSpacing.base),
-                    FindMyFaceNotice(
-                      icon: Icons.info_outline,
-                      message:
-                          'Selection changed. These results are from your '
-                          'previous search.',
-                      actionLabel: 'Search again',
-                      onAction: hasFolders && photo != null
-                          ? _findPhotos
-                          : null,
-                    ),
-                  ],
-                  if (scan.hasSearched) ...[
-                    const SizedBox(height: AppSpacing.xxl),
-                    ScanResultsHeader(
-                      scan: scan,
-                      foldersById: {
-                        for (final f in folders.folders) f.externalId: f,
-                      },
-                      detailsExpanded: _detailsExpanded,
-                      onToggleDetails: () =>
-                          setState(() => _detailsExpanded = !_detailsExpanded),
-                      onRetryUpload: _findPhotos,
-                      onRetryFailed: () => _scan.retryFailed(),
-                      onCheckAgain: (id) => _scan.checkAgain(id),
-                      onChangePhoto: () => _scan.clearPhoto(),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (scan.matches.isNotEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.screenH,
-                ),
-                sliver: SliverGrid.builder(
-                  key: const PageStorageKey('find_my_face_grid'),
-                  itemCount: scan.matches.length,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: AppSpacing.sm,
-                    crossAxisSpacing: AppSpacing.sm,
-                  ),
-                  itemBuilder: (context, index) {
-                    final match = scan.matches[index];
-                    return FaceMatchTile(
-                      key: ValueKey(match.path),
-                      match: match,
-                      semanticIndex: index + 1,
-                      onTap: () => context.pushNamed(
-                        RouteNames.findMyFacePhoto,
-                        extra: FaceMatchViewerArgs(
-                          matches: scan.matches,
-                          initialIndex: index,
+                    sliver: SliverList.list(
+                      children: [
+                        const FindMyFaceIntro(),
+                        const SizedBox(height: AppSpacing.xxl),
+                        const FindMyFaceSectionTitle('Folders'),
+                        const SizedBox(height: AppSpacing.sm),
+                        FolderSelectField(
+                          selectedCount: folders.selectedIds.length,
+                          onTap: openPicker,
                         ),
+                        if (hasFolders) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          SelectedFolderChips(
+                            folders: folders.selectedFolders,
+                            onRemove: locked
+                                ? null
+                                : (f) => ref
+                                      .read(scanFoldersProvider.notifier)
+                                      .remove(f.externalId),
+                            onShowAll: openPicker,
+                          ),
+                        ] else ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Choose at least one folder.',
+                            style: AppTextStyles.bodySmall.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: AppSpacing.xxl),
+                        const FindMyFaceSectionTitle('Your photo'),
+                        const SizedBox(height: AppSpacing.sm),
+                        if (photo == null)
+                          PhotoSourceButtons(
+                            onTakeSelfie: canPick
+                                ? () => _pickPhoto(ImageSource.camera)
+                                : null,
+                            onChoosePhoto: canPick
+                                ? () => _pickPhoto(ImageSource.gallery)
+                                : null,
+                          )
+                        else
+                          PhotoPreviewCard(
+                            file: photo.file,
+                            onChangePhoto: locked
+                                ? null
+                                : () => _scan.clearPhoto(),
+                          ),
+                        if (scan.photoIssue != null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          PhotoIssueMessage(issue: scan.photoIssue!),
+                        ],
+                        if (_cameraDenied && photo == null) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          CameraDeniedNotice(
+                            onChoosePhoto: () =>
+                                _pickPhoto(ImageSource.gallery),
+                            onOpenSettings: () =>
+                                ref.read(openAppSettingsProvider)(),
+                          ),
+                        ],
+                        if (photo != null) ...[
+                          const SizedBox(height: AppSpacing.base),
+                          if (locked)
+                            AppButton(
+                              label: 'Cancel search',
+                              variant: AppButtonVariant.outline,
+                              onPressed: () => _scan.cancel(),
+                            )
+                          else
+                            AppButton(
+                              label: 'Find my photos',
+                              icon: const Icon(Icons.search, size: 20),
+                              onPressed: hasFolders ? _findPhotos : null,
+                            ),
+                        ],
+                        if (scan.isStaleFor(folders.selectedIds)) ...[
+                          const SizedBox(height: AppSpacing.base),
+                          FindMyFaceNotice(
+                            icon: Icons.info_outline,
+                            message:
+                                'Selection changed. These results are from your '
+                                'previous search.',
+                            actionLabel: 'Search again',
+                            onAction: hasFolders && photo != null
+                                ? _findPhotos
+                                : null,
+                          ),
+                        ],
+                        if (scan.hasSearched) ...[
+                          const SizedBox(height: AppSpacing.xxl),
+                          ScanResultsHeader(
+                            scan: scan,
+                            foldersById: {
+                              for (final f in folders.folders) f.externalId: f,
+                            },
+                            detailsExpanded: _detailsExpanded,
+                            onToggleDetails: () => setState(
+                              () => _detailsExpanded = !_detailsExpanded,
+                            ),
+                            onRetryUpload: _findPhotos,
+                            onRetryFailed: () => _scan.retryFailed(),
+                            onCheckAgain: (id) => _scan.checkAgain(id),
+                            onChangePhoto: () => _scan.clearPhoto(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (scan.matches.isNotEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.screenH,
                       ),
-                    );
-                  },
-                ),
-              ),
-            const SliverToBoxAdapter(
-              child: SafeArea(
-                top: false,
-                child: SizedBox(height: AppSpacing.xxxl),
+                      sliver: SliverGrid.builder(
+                        key: const PageStorageKey('find_my_face_grid'),
+                        itemCount: scan.matches.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: AppSpacing.sm,
+                          crossAxisSpacing: AppSpacing.sm,
+                        ),
+                        itemBuilder: (context, index) {
+                          final match = scan.matches[index];
+                          return FaceMatchTile(
+                            key: ValueKey(match.path),
+                            match: match,
+                            semanticIndex: index + 1,
+                            onTap: () => context.pushNamed(
+                              RouteNames.findMyFacePhoto,
+                              extra: FaceMatchViewerArgs(
+                                matches: scan.matches,
+                                initialIndex: index,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  const SliverToBoxAdapter(
+                    child: SafeArea(
+                      top: false,
+                      child: SizedBox(height: AppSpacing.xxxl),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

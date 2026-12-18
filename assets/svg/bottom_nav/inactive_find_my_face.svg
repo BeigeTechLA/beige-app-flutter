@@ -1,0 +1,15 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path opacity="0.4" d="M3 8V6.5C3 4.567 4.567 3 6.5 3H8M16 3H17.5C19.433 3 21 4.567 21 6.5V8M21 16V17.5C21 19.433 19.433 21 17.5 21H16M8 21H6.5C4.567 21 3 19.433 3 17.5V16" stroke="url(#paint0_linear_fmf_inactive)" stroke-width="1" stroke-linecap="round"/>
+<circle opacity="0.4" cx="12" cy="12" r="5.2" fill="#292D32" stroke="url(#paint1_linear_fmf_inactive)" stroke-width="0.473958"/>
+<path opacity="0.4" d="M10.2 10.8V11.4M13.8 10.8V11.4M10.2 13.7C11.2 14.6 12.8 14.6 13.8 13.7" stroke="#949494" stroke-width="0.8" stroke-linecap="round"/>
+<defs>
+<linearGradient id="paint0_linear_fmf_inactive" x1="12" y1="3" x2="12" y2="21" gradientUnits="userSpaceOnUse">
+<stop stop-color="#171717"/>
+<stop offset="1" stop-color="#999999"/>
+</linearGradient>
+<linearGradient id="paint1_linear_fmf_inactive" x1="12" y1="6.8" x2="12" y2="17.2" gradientUnits="userSpaceOnUse">
+<stop stop-color="#171717"/>
+<stop offset="1" stop-color="#999999"/>
+</linearGradient>
+</defs>
+</svg>

@@ -168,6 +168,9 @@ class AppAssets {
       '$svgBottom/inactive_filemanager.svg';
   static const String active_meetings = '$svgBottom/active_meeting.svg';
   static const String inactive_meetings = '$svgBottom/inactive_meetings.svg';
+  static const String activeFindMyFace = '$svgBottom/active_find_my_face.svg';
+  static const String inactiveFindMyFace =
+      '$svgBottom/inactive_find_my_face.svg';
 
   // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // SVG — Profile Menu

@@ -1024,7 +1024,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const MeetingsScreen(),
       ),
 
-      // Find My Face — pushed from the drawer so Back returns to it.
+      // Find My Face — top-level drawer destination (goNamed).
       MaterialGoRoute(
         path: '/find-my-face',
         name: RouteNames.findMyFace,

@@ -390,7 +390,14 @@ void main() {
 
     testWidgets('back during search asks to stop', (tester) async {
       await startSearch(tester, ['Wedding – Rach']);
-      await tester.tap(find.byTooltip('Back'));
+      final menu = tester.widget<IconButton>(
+        find.ancestor(
+          of: find.byTooltip('Open menu'),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(menu.onPressed, isNull);
+      await tester.binding.handlePopRoute();
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text('Stop searching?'), findsOneWidget);

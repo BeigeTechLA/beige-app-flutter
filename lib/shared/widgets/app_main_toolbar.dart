@@ -18,7 +18,15 @@ class AppMainToolbar extends StatelessWidget {
   /// When null, an empty 48dp square keeps the title visually centered.
   final Widget? trailing;
 
-  const AppMainToolbar({super.key, required this.title, this.trailing});
+  /// When false the menu button is disabled (e.g. while a blocking task runs).
+  final bool menuEnabled;
+
+  const AppMainToolbar({
+    super.key,
+    required this.title,
+    this.trailing,
+    this.menuEnabled = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +40,7 @@ class AppMainToolbar extends StatelessWidget {
           Builder(
             builder: (ctx) => IconButton(
               tooltip: 'Open menu',
-              onPressed: Scaffold.of(ctx).openDrawer,
+              onPressed: menuEnabled ? Scaffold.of(ctx).openDrawer : null,
               constraints: const BoxConstraints.tightFor(
                 width: _navigationTargetSize,
                 height: _navigationTargetSize,
@@ -42,19 +50,22 @@ class AppMainToolbar extends StatelessWidget {
                 AppAssets.menu,
                 width: _menuIconSize,
                 height: _menuIconSize,
-                colorFilter: const ColorFilter.mode(
-                  AppColors.textPrimary,
+                colorFilter: ColorFilter.mode(
+                  menuEnabled ? AppColors.textPrimary : AppColors.white38,
                   BlendMode.srcIn,
                 ),
               ),
             ),
           ),
-          const Spacer(),
-          Text(
-            title,
-            style: AppTextStyles.titleSmall.copyWith(color: AppColors.white),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.titleSmall.copyWith(color: AppColors.white),
+            ),
           ),
-          const Spacer(),
           SizedBox.square(
             dimension: _navigationTargetSize,
             child: trailing == null ? null : Center(child: trailing),
